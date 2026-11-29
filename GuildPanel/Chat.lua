@@ -1,6 +1,6 @@
 -- Ordinary chat UI. Completion/reply targets come only from public roster/live
 -- event names. Opaque historical author/content never become interactive targets.
-local U,A,M=WinxGuildUI,WinxGuildClient,WinxGuildModel
+local U,A,M=GuildPanelUI,GuildPanelClient,GuildPanelModel
 U.followChat=true;U.unread=0;U.sentHistory={};U.sentPosition=nil
 local onlineRowTop,onlineRowStep,onlineRowHeight=70,30,28
 local onlinePagerHeight=32
@@ -133,7 +133,24 @@ function U.RefreshOnline()
   else b:Hide() end
  end
 end
+function U.SelectChat(key)
+ local oldKey=A.selectedChat and A.selectedChat.key or 'guild'
+ local draft=U.composer:GetText()
+ if not A.SelectChat(key) then U.Status('Канал недоступен. Обновите список в окне Blizzard.');return end
+ U.chatDrafts=U.chatDrafts or {}
+ if not (issecretvalue and issecretvalue(draft)) then U.chatDrafts[oldKey]=draft end
+ U.composer:SetText(U.chatDrafts[key] or '')
+ U.chatQuery='';U.chatSearch:SetText('')
+ U.unread=0;U.followChat=true;U.replyTargets={};U.sentHistory={};U.sentPosition=nil
+ U.LoadHistory()
+end
 function U.RefreshChat()
+ local selected=A.SelectedChat()
+ if U.chatChannelPicker then U.chatChannelPicker.label:SetText(M.Plain(selected and selected.label or 'Канал недоступен')) end
+ if A.selectedChat and not selected then
+  A.history={};U.chatFrame:Clear();U.replyTargets={}
+  return
+ end
  U.RefreshOnline();U.UpdateDraft();U.UpdateUnread()
  -- Freeze the displayed scrollback while the user reads it. New messages stay
  -- in the bounded session model and are displayed when the user chooses Down.
@@ -167,14 +184,16 @@ end
 function U.BuildChat(page,h)
  local text,button,edit=h.text,h.button,h.edit
  h.heading(page,'Разговор у волшебного огня','Клик по имени - ответ. @Имя - быстрый выбор. Справа - кто онлайн.')
- text(page,'Поиск по нику или тексту',0,-60,13,395)
+ text(page,'Поиск по нику или тексту',0,-60,13,300)
+ text(page,'Канал',320,-60,13,160)
  local function search(q)
   U.chatQuery=q;U.followChat=true;U.Refresh()
  end
- U.chatSearch=edit(page,6,-78,390,'Поиск по нику или тексту в чате и доступной истории',search)
- button(page,'Сброс',408,-78,74,function()
+ U.chatSearch=edit(page,6,-78,230,'Поиск по нику или тексту в чате и доступной истории',search)
+ button(page,'Сброс',245,-78,65,function()
   U.chatSearch:SetText('');search('')
  end)
+ U.chatChannelPicker=h.picker(page,'Гильдия',320,-78,162,A.ChatChannels,U.SelectChat)
  button(page,'Загрузить историю',490,-78,250,U.LoadHistory)
  U.chatSearchStatus=text(page,'',0,-110,11,750)
  local f=CreateFrame('ScrollingMessageFrame',nil,page);U.chatFrame=f
@@ -194,7 +213,7 @@ function U.BuildChat(page,h)
  end)
  f:SetScript('OnHyperlinkClick',function(_,link,label,mouse)
   if issecretvalue and issecretvalue(link) then return end
-  local index=type(link)=='string' and link:match('^winxreply:(%d+)$')
+  local index=type(link)=='string' and link:match('^guildpanelreply:(%d+)$')
   local name=index and U.replyTargets[tonumber(index)]
   if name then
    U.InsertMention(name);U.Status('Ответ в общий гильдейский чат: '..M.Plain(name))

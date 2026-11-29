@@ -1,9 +1,9 @@
 local M = {}
 M.NoteLimit=30
-local defaults = {version=1,theme='fairy',scale=1,opacity=0.96,font=14,density='comfortable',decor=true,logo='shield',displayName=''}
+local defaults = {version=1,theme='headhunter',scale=1,opacity=0.96,font=14,density='comfortable',decor=true,logo='headhunter',displayName=''}
 M.Logos={
  {'shield','Щит','Interface\\Icons\\INV_Shield_04'},
- {'fairy','Крылья феи','Interface\\AddOns\\WinxGuild\\FairyCrest.tga'},
+ {'headhunter','Head Hunters','Interface\\AddOns\\GuildPanel\\HeadHunters.tga'},
  {'diamond','Алмаз','Interface\\Icons\\INV_Misc_Gem_Diamond_01'},
  {'book','Книга','Interface\\Icons\\INV_Misc_Book_09'},
 }
@@ -15,7 +15,7 @@ function M.DisplayName(value)
  if type(value)~='string' or #value>400 then return '' end
  return value:gsub('[%z\1-\31\127]',' '):match('^%s*(.-)%s*$')
 end
-local themes = {fairy=true,dark=true,azeroth=true,forever=true}
+local themes = {headhunter=true,dark=true,azeroth=true,forever=true}
 local function clamp(value, fallback, low, high)
  if type(value)~='number' or value~=value then return fallback end
  return math.max(low,math.min(high,value))
@@ -30,13 +30,13 @@ function M.Settings(saved)
  if type(saved)=='table' then
   for k,v in pairs(saved) do result[k]=v end
   result.version=1
-  result.theme=themes[saved.theme] and saved.theme or 'fairy'
+  result.theme=themes[saved.theme] and saved.theme or 'headhunter'
   result.scale=clamp(saved.scale,1,0.75,1.25)
   result.opacity=clamp(saved.opacity,0.96,0.65,1)
   result.font=clamp(saved.font,14,12,20)
   result.density=saved.density=='compact' and 'compact' or 'comfortable'
   result.decor=saved.decor~=false
-  result.logo=M.Logos[M.LogoIndex(saved.logo)][1]
+  result.logo=saved.logo=='fairy' and 'headhunter' or M.Logos[M.LogoIndex(saved.logo)][1]
   result.displayName=M.DisplayName(saved.displayName)
   result.x=clamp(saved.x,0,-10000,10000)
   result.y=clamp(saved.y,0,-10000,10000)
@@ -135,11 +135,26 @@ function M.InsertMention(value,cursor,name,replaceActive,rows)
  if #result>255 then return nil,'Для упоминания не хватает места: максимум 255 байт' end
  return result,#prefix+#insert
 end
-function M.Filter(rows, query, online, key, descending)
+function M.ClassOptions(rows)
+ local found,out={},{ {key='all',label='Все классы'} }
+ for _,row in ipairs(rows) do
+  if type(row.class)=='string' and row.class~='' and not found[row.class] then
+   found[row.class]=true
+   out[#out+1]={key=row.class,label=(row.className and row.className~='' and row.className) or row.class}
+  end
+ end
+ table.sort(out,function(a,b)
+  if a.key=='all' then return b.key~='all' end
+  if b.key=='all' then return false end
+  return M.Fold(a.label)<M.Fold(b.label)
+ end)
+ return out
+end
+function M.Filter(rows, query, online, key, descending, class)
  local out={};query=M.Fold(query);key=key or 'name'
  for _,r in ipairs(rows) do
   local text=M.Fold(table.concat({r.name or '',r.className or r.class or '',r.rank or '',r.zone or '',r.note or ''},' '))
-  if (not online or r.online) and text:find(query,1,true) then out[#out+1]=r end
+  if (not class or class=='all' or r.class==class) and (not online or r.online) and text:find(query,1,true) then out[#out+1]=r end
  end
  table.sort(out,function(a,b)
   local av,bv=a[key] or '',b[key] or ''
@@ -212,9 +227,9 @@ function M.RenderMessage(message,replyIndex,showTime)
   return M.Plain(prefix)..message.author..': '..message.text
  end
  if type(replyIndex)=='number' then
-  return M.Plain(prefix)..'|Hwinxreply:'..replyIndex..'|h'..M.Plain(message.author)..'|h: '..renderChatText(message.text)
+  return M.Plain(prefix)..'|Hguildpanelreply:'..replyIndex..'|h'..M.Plain(message.author)..'|h: '..renderChatText(message.text)
  end
  return M.Plain(prefix..message.author..': ')..renderChatText(message.text)
 end
-WinxGuildModel=M
+GuildPanelModel=M
 return M

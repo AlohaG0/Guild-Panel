@@ -1,6 +1,6 @@
 local A={rows={},chat={},status='Ожидаем данные гильдии',guild=nil}
-WinxGuildClient=A
-local M=WinxGuildModel
+GuildPanelClient=A
+local M=GuildPanelModel
 local function public(v)
  return not (issecretvalue and issecretvalue(v))
 end
@@ -21,6 +21,7 @@ function A.Color(token)
 end
 function A.Clear()
  A.rows={};A.chat={};A.history={};A.guild=nil
+ A.selectedChat=nil;A.historyRequests={}
  A.motd=nil;A.sessionAlerts={}
 end
 local function readGuild()
@@ -244,7 +245,7 @@ function A.GuildEvents()
  end
  return rows
 end
-local announcementPrefix='WinxGuildAlert1'
+local announcementPrefix='GuildPanelAlert1'
 local function validAnnouncement(message)
  return public(message) and type(message)=='string' and #message<=220
   and message:match('%S') and not message:find('[%c|]')
@@ -267,14 +268,14 @@ local function announcementClub()
  if public(club) and type(club)=='number' then return club end
 end
 local function announcementRows(club)
- local archive=WinxGuildAlertArchive
+ local archive=GuildPanelAlertArchive
  if club and type(archive)=='table' and archive.club==club and type(archive.rows)=='table' then return archive.rows end
  return A.sessionAlerts or {}
 end
 local function cacheMOTD(club,message)
- local archive=WinxGuildAlertArchive
+ local archive=GuildPanelAlertArchive
  if type(archive)=='table' and archive.club==club and archive.motd==message then return end
- WinxGuildAlertArchive={club=club,rows=announcementRows(club),motd=message}
+ GuildPanelAlertArchive={club=club,rows=announcementRows(club),motd=message}
 end
 function A.ReceiveMOTD(message)
  A.motdEvent='получено'
@@ -308,7 +309,7 @@ function A.MessageOfTheDay()
   cacheMOTD(club,info.broadcast)
   return info.broadcast,false,'объявление сообщества'
  end
- local archive=WinxGuildAlertArchive
+ local archive=GuildPanelAlertArchive
  if club and type(archive)=='table' and archive.club==club and type(archive.motd)=='string' then
   return archive.motd,true,'локальный кэш'
  end
@@ -327,7 +328,7 @@ end
 local function rememberAnnouncement(message,sender)
  local club=announcementClub()
  local rows=announcementRows(club)
- if club then WinxGuildAlertArchive={club=club,rows=rows,motd=A.MessageOfTheDay()} end
+ if club then GuildPanelAlertArchive={club=club,rows=rows,motd=A.MessageOfTheDay()} end
  A.sessionAlerts=club and {} or rows
  table.insert(rows,1,{message=message,sender=sender,time=date and date('%d.%m %H:%M') or ''})
  while #rows>30 do table.remove(rows) end
@@ -344,6 +345,67 @@ function A.CanAnnounce()
  local guild=C_GuildInfo
  return (IsGuildLeader and allowed(IsGuildLeader()))
   or (guild and guild.IsGuildOfficer and allowed(guild.IsGuildOfficer()))
+end
+local function publicCall(fn,...)
+ if type(fn)~='function' then return end
+ local ok,value=pcall(fn,...)
+ if ok and public(value) then return value end
+end
+-- Only cached, subscribed streams belonging to this character's own guild.
+function A.ChatChannels()
+ local out={{key='guild',label='Гильдия',kind='guild'}}
+ if not unlocked() or not readGuild() then return out end
+ local c,e=C_Club,Enum and Enum.ClubStreamType
+ if not c or not e or not Enum.ClubRestrictionReason
+  or publicCall(c.IsEnabled)~=true or publicCall(c.IsRestricted)~=Enum.ClubRestrictionReason.None then return out end
+ local club=publicCall(c.GetGuildClubId)
+ if type(club)~='number' then return out end
+ local streams=publicCall(c.GetStreams,club)
+ if type(streams)~='table' then return out end
+ for i=1,math.min(#streams,100) do
+  local s=streams[i]
+  if public(s) and type(s)=='table' and public(s.streamType) and type(s.streamType)=='number'
+   and public(s.streamId) and (type(s.streamId)=='number' or type(s.streamId)=='string') then
+   local kind=s.streamType
+   local officer=e.Officer~=nil and kind==e.Officer
+   local ordinary=(e.General~=nil and kind==e.General) or (e.Other~=nil and kind==e.Other)
+   if (ordinary or (officer and A.CanAnnounce())) and public(s.name) and type(s.name)=='string'
+    and s.name~='' and not s.name:find('[%c|]') and publicCall(c.IsSubscribedToStream,club,s.streamId)==true then
+    out[#out+1]={key=s.streamId,label=s.name,kind=officer and 'officer' or 'stream',club=club,stream=s.streamId,
+     readOnly=not officer and (not public(s.leadersAndModeratorsOnly) or s.leadersAndModeratorsOnly~=false)}
+   end
+  end
+ end
+ table.sort(out,function(a,b)
+  if a.key=='guild' then return b.key~='guild' end
+  if b.key=='guild' then return false end
+  if a.label==b.label then return tostring(a.key)<tostring(b.key) end
+  return M.Fold(a.label)<M.Fold(b.label)
+ end)
+ return out
+end
+function A.SelectedChat()
+ local selected=A.selectedChat
+ if not selected then return {key='guild',label='Гильдия',kind='guild'} end
+ for _,channel in ipairs(A.ChatChannels()) do
+  if channel.key==selected.key and channel.club==selected.club then return channel end
+ end
+end
+function A.SelectChat(key)
+ if not public(key) then return false end
+ for _,channel in ipairs(A.ChatChannels()) do
+  if channel.key==key then
+   A.selectedChat=key~='guild' and channel or nil
+   A.history={}
+   return true
+  end
+ end
+ return false
+end
+function A.MatchesChatEvent(club,stream)
+ if not public(club) or not public(stream) or not A.selectedChat then return false end
+ local selected=A.SelectedChat()
+ return selected~=nil and selected.club==club and selected.stream==stream
 end
 -- Observe only manually posted, public guild chat; never send or relay it.
 function A.ReceiveChatAnnouncement(message,sender)
@@ -402,7 +464,7 @@ function A.SendAnnouncement(message)
   return false,'Между объявлениями должно пройти 30 секунд.'
  end
  -- Explicit click/Enter only. Never retry a rejected addon transport via chat.
- local ok,status=A.Send('ВАЖНО - '..message)
+ local ok,status=A.Send('ВАЖНО - '..message,true)
  if ok then A.lastPublicAnnouncementSend=now end
  return ok,status
 end
@@ -426,8 +488,10 @@ function A.ReceiveAnnouncement(prefix,message,channel,sender)
  end
 end
 function A.History(requestInitial,preview)
+ local before=A.selectedChat
  if not readGuild() then return false,'Данные гильдии пока недоступны' end
  A.history={}
+ if before and before~=A.selectedChat then return false,'Гильдия изменилась. Выберите канал заново.' end
  if not unlocked() then return false,'Клиент ограничивает историю чата. Используйте окно Blizzard.' end
  local c=C_Club
  if not c or not Enum or not Enum.ClubStreamType or not Enum.ClubRestrictionReason then return false,'API истории недоступен' end
@@ -441,8 +505,14 @@ function A.History(requestInitial,preview)
  local streams=c.GetStreams(club)
  if not public(streams) or type(streams)~='table' then return false,'Канал гильдии недоступен' end
  local stream
+ if A.selectedChat then
+  local selected=A.SelectedChat()
+  if not selected or selected.club~=club then return false,'Канал недоступен: проверьте подписку и права в окне WoW.' end
+  stream=selected.stream
+ else
  for _,s in ipairs(streams) do
   if public(s) and type(s)=='table' and public(s.streamType) and s.streamType==Enum.ClubStreamType.Guild and public(s.streamId) then stream=s.streamId;break end
+ end
  end
  if stream==nil then return false,'Канал гильдии ещё не загружен' end
  local subscribed=c.IsSubscribedToStream(club,stream)
@@ -463,10 +533,13 @@ function A.History(requestInitial,preview)
  end
  if not newest then
   local now=GetTime()
-  if A.lastHistoryRequest and now-A.lastHistoryRequest<15 then return false,'Ожидаем историю от WoW…' end
+  local key=tostring(club)..':'..tostring(stream)
+  local previous=A.historyRequests and A.historyRequests[key]
+  if previous and now-previous<15 then return false,'Ожидаем историю от WoW…' end
   if not requestInitial then return false,'История пока не загружена' end
   if type(c.RequestMoreMessagesBefore)~='function' then return false,'Клиент не поддерживает загрузку истории здесь' end
   A.lastHistoryRequest=now
+  A.historyRequests=A.historyRequests or {};A.historyRequests[key]=now
   local ok,cached=pcall(c.RequestMoreMessagesBefore,club,stream,nil)
   if not ok then return false,'Клиент не принял запрос истории' end
   if allowed(cached) then return A.History(false,preview) end
@@ -518,6 +591,10 @@ function A.EndHistoryPreview()
  end
 end
 function A.Messages()
+ if A.selectedChat then
+  if not A.SelectedChat() then A.history={} end
+  return A.history or {}
+ end
  if #(A.history or {})>0 and not unlocked() then A.history={} end
  local history=A.history or {}
  local out,order={},{}
@@ -570,12 +647,29 @@ function A.Messages()
  end)
  return out
 end
-function A.Send(value)
+function A.Send(value,forceGuild)
  if not readGuild() then return false,'Данные гильдии пока недоступны' end
  if type(value)~='string' or not value:match('%S') then return false,'Введите сообщение' end
  if #value>255 then return false,'Сообщение слишком длинное: максимум 255 байт' end
  if value:find('[%z\1-\31]') then return false,'Сообщение должно быть одной строкой' end
  if not unlocked() then return false,'Клиент ограничивает отправку. Текст оставлен в поле.' end
+ if A.selectedChat and not forceGuild then
+  local selected=A.SelectedChat()
+  if not selected then return false,'Выбранный канал недоступен. Текст сохранён.' end
+  if selected.kind=='officer' then
+   if type(C_ChatInfo.SendChatMessage)~='function' then return false,'Отправка недоступна.' end
+   local ok=pcall(C_ChatInfo.SendChatMessage,value,'OFFICER')
+   return ok,ok and 'Сообщение передано клиенту' or 'Клиент отклонил отправку. Текст сохранён.'
+  end
+  local c=C_Club
+  local privileges=c and publicCall(c.GetClubPrivileges,selected.club)
+  if selected.readOnly or type(privileges)~='table' or not public(privileges.canCreateMessage)
+   or privileges.canCreateMessage~=true or type(c.SendMessage)~='function' then
+   return false,'Канал доступен только для чтения. Для отправки откройте окно Blizzard.'
+  end
+  local ok=pcall(c.SendMessage,selected.club,selected.stream,value)
+  return ok,ok and 'Сообщение передано клиенту' or 'Клиент отклонил отправку. Текст сохранён.'
+ end
  if type(C_ChatInfo.SendChatMessage)~='function' then return false,'API отправки недоступен' end
  -- Called once, directly from a click/Enter handler, never a timer or login event.
  local accepted=pcall(C_ChatInfo.SendChatMessage,value,'GUILD')

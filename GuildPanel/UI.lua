@@ -1,9 +1,9 @@
-local M,A=WinxGuildModel,WinxGuildClient
+local M,A=GuildPanelModel,GuildPanelClient
 local U={tab='overview',query='',online=false,sort='name',descending=false,page=1,fonts={},surfaces={},buttons={}}
-WinxGuildUI=U
+GuildPanelUI=U
 local stockLauncherIcon=M.Logos[1][3]
 local palettes={
- fairy={bg={0.055,0.035,0.10},panel={0.105,0.065,0.17},accent={0.81,0.49,0.98},muted={0.68,0.62,0.78}},
+ headhunter={bg={0.035,0.019,0.022},panel={0.075,0.037,0.042},accent={0.86,0.12,0.16},muted={0.74,0.65,0.62}},
  dark={bg={0.035,0.045,0.065},panel={0.065,0.08,0.11},accent={0.32,0.77,0.87},muted={0.60,0.67,0.74}},
  azeroth={bg={0.075,0.06,0.04},panel={0.13,0.105,0.065},accent={0.91,0.72,0.34},muted={0.72,0.67,0.56}},
  forever={bg={0.045,0.04,0.035},panel={0.055,0.075,0.10},accent={1,0.82,0.23},muted={0.73,0.69,0.54}},
@@ -31,6 +31,45 @@ local function button(parent,label,x,y,w,callback)
  b:SetScript('OnLeave',function() U.Paint() end)
  U.buttons[#U.buttons+1]=b
  return b
+end
+local function picker(parent,label,x,y,width,options,choose)
+ local control,menu
+ local page=1
+ local entries={}
+ local function populate()
+  entries=options()
+  local pages=math.max(1,math.ceil(#entries/8))
+  page=math.max(1,math.min(page,pages))
+  for i,row in ipairs(control.menuRows) do
+   local option=entries[(page-1)*8+i];row.option=option
+   if option then row.label:SetText(M.Plain(option.label));row:Show() else row:Hide() end
+  end
+  control.menuPage.label:SetText(page..' / '..pages)
+ end
+ control=button(parent,label,x,y,width,function()
+  if menu:IsShown() then menu:Hide();return end
+  if U.openPicker then U.openPicker:Hide() end
+  page=1;populate();U.Paint();menu:Show();U.openPicker=menu
+ end)
+ control.label:SetWordWrap(false)
+ menu=CreateFrame('Frame',nil,control)
+ menu:SetPoint('TOPLEFT',control,'BOTTOMLEFT',0,-3);menu:SetSize(math.max(260,width),310)
+ menu:SetFrameStrata('DIALOG');menu:SetFrameLevel(300);menu:EnableMouse(true)
+ local bg=menu:CreateTexture(nil,'BACKGROUND');bg:SetAllPoints();bg:SetColorTexture(0.04,0.035,0.06,1)
+ control.menuRows={}
+ for i=1,8 do
+  local row=button(menu,'',5,-5-(i-1)*32,math.max(260,width)-10,function(self)
+   if not self.option then return end
+   menu:Hide();choose(self.option.key)
+  end)
+  row.label:SetWordWrap(false);control.menuRows[i]=row
+ end
+ button(menu,'<',5,-269,55,function() page=page-1;populate() end)
+ control.menuPage=button(menu,'',65,-269,125,function() menu:Hide() end)
+ button(menu,'>',195,-269,55,function() page=page+1;populate() end)
+ control:SetScript('OnHide',function() menu:Hide() end)
+ menu:Hide()
+ return control
 end
 local function paintForeverButton(b,active)
  if not b.foreverBorder then
@@ -93,10 +132,30 @@ local function edit(parent,x,y,width,placeholder,onChange)
  e:SetScript('OnLeave',function() GameTooltip:Hide() end)
  return e
 end
+function U.CopyText(value)
+ if (issecretvalue and issecretvalue(value)) or type(value)~='string' or value=='' then return false end
+ if not U.copyWindow then
+  local f=CreateFrame('Frame',nil,UIParent,'BackdropTemplate');U.copyWindow=f
+  f:SetSize(660,330);f:SetPoint('CENTER');f:SetFrameStrata('TOOLTIP');f:EnableMouse(true)
+  local bg=f:CreateTexture(nil,'BACKGROUND');bg:SetAllPoints();bg:SetColorTexture(0.035,0.025,0.03,1)
+  text(f,'Скопировать ссылки / текст',18,-16,18,620)
+  text(f,'Выделите нужную ссылку или весь текст и нажмите Ctrl+C.',18,-46,13,620)
+  local box=edit(f,18,-78,624,'Ctrl+C — скопировать выделенное')
+  box:SetMultiLine(true);box:SetHeight(190);box:SetMaxLetters(16000);U.copyInput=box
+  box:SetScript('OnEscapePressed',function() f:Hide() end)
+  button(f,'Выделить всё',18,-285,190,function() box:SetFocus();box:HighlightText() end)
+  button(f,'Закрыть',452,-285,190,function() f:Hide() end)
+  f:SetScript('OnHide',function() box:ClearFocus();box:SetText('') end)
+ end
+ U.copyWindow:Show();U.copyInput:SetText(value);U.copyInput:SetFocus();U.copyInput:HighlightText()
+ U.Paint()
+ return true
+end
 function U.Paint()
  if not U.window then return end
  local s=U.settings;local p=palettes[s.theme]
  local stockTheme=s.theme=='forever'
+ for _,t in ipairs(U.bloodDrips or {}) do t:SetShown(s.theme=='headhunter' and s.decor) end
  U.background:SetColorTexture(p.bg[1],p.bg[2],p.bg[3],s.opacity)
  U.background:SetAlpha(1)
  if stockTheme then
@@ -142,12 +201,12 @@ function U.Paint()
  U.motdTitle:SetTextColor(unpack(p.accent))
  U.motdAccent:SetColorTexture(p.accent[1],p.accent[2],p.accent[3],0.9)
  local crest=M.Logos[M.LogoIndex(s.logo)]
- local wings=crest[1]=='fairy'
- U.fairyCrest:SetTexture(crest[3])
- U.fairyCrest:SetSize(wings and 116 or 56,wings and 116 or 56)
- U.fairyCrest:ClearAllPoints()
- U.fairyCrest:SetPoint('TOP',0,wings and 15 or -16)
- if s.decor then U.fairyCrest:Show() else U.fairyCrest:Hide() end
+ local wings=crest[1]=='headhunter'
+ U.guildCrest:SetTexture(crest[3])
+ U.guildCrest:SetSize(wings and 92 or 56,wings and 92 or 56)
+ U.guildCrest:ClearAllPoints()
+ U.guildCrest:SetPoint('TOP',0,wings and 0 or -16)
+ if s.decor then U.guildCrest:Show() else U.guildCrest:Hide() end
  U.window:SetScale(s.scale)
  U.chatFrame:SetFont(font,s.font,'')
  if U.launcher then
@@ -259,8 +318,11 @@ local function rosterPageSize(height)
 end
 local function roster(page)
  U.rosterHint=heading(page,'Найдите своих','Поиск по имени, классу, званию и зоне')
- U.search=edit(page,6,-78,410,'Введите имя, класс, звание или зону',function(q) U.query=q;U.page=1;U.Refresh() end)
- U.onlineButton=button(page,'Только онлайн: нет',440,-78,235,function() U.online=not U.online;U.page=1;U.Refresh() end)
+ U.search=edit(page,6,-78,280,'Введите имя, класс, звание или зону',function(q) U.query=q;U.page=1;U.Refresh() end)
+ U.classPicker=picker(page,'Все классы',300,-78,220,function() return M.ClassOptions(A.rows) end,function(key)
+  U.classFilter=key~='all' and key or nil;U.page=1;U.selected=nil;U.RefreshRoster()
+ end)
+ U.onlineButton=button(page,'Только онлайн: нет',535,-78,210,function() U.online=not U.online;U.page=1;U.Refresh() end)
  U.columns={}
  local cols={{'Имя','name',0,200},{'Класс','className',206,96},{'Ур.','level',308,45},{'Звание','rank',359,112},{'Зона','zone',477,124},{'Примечание','note',607,143}}
  for _,c in ipairs(cols) do
@@ -302,7 +364,7 @@ local function roster(page)
  end)
 end
 local function chat(page)
- U.BuildChat(page,{text=text,button=button,edit=edit,surface=surface,heading=heading,handoff=handoff})
+ U.BuildChat(page,{text=text,button=button,edit=edit,picker=picker,surface=surface,heading=heading,handoff=handoff})
 end
 local function guildNews(page)
  heading(page,'Сводка гильдии','Сообщение дня, игровые новости и оповещения администрации')
@@ -325,6 +387,7 @@ local function guildNews(page)
  U.motdText=text(motdPanel,'',16,-37,14)
  U.motdText:SetPoint('BOTTOMRIGHT',-16,10)
  U.motdText:SetWordWrap(true)
+ button(motdPanel,'Копировать',540,-4,180,function() U.CopyText(A.MessageOfTheDay()) end)
  text(page,'Новости гильдии',0,-213,16,355)
  button(page,'Открыть новости в WoW',0,-239,290,handoff)
  local news=CreateFrame('ScrollFrame',nil,page)
@@ -345,13 +408,16 @@ local function guildNews(page)
   row:SetScript('OnEnter',function()
    local accent=palettes[U.settings.theme].accent
    highlight:SetColorTexture(accent[1],accent[2],accent[3],0.20);highlight:Show()
+   GameTooltip:SetOwner(row,'ANCHOR_TOP');GameTooltip:SetText('Нажмите, чтобы скопировать текст или ссылку');GameTooltip:Show()
   end)
-  row:SetScript('OnLeave',function() highlight:Hide() end)
+  row:SetScript('OnLeave',function() highlight:Hide();GameTooltip:Hide() end)
+  row:SetScript('OnClick',function(self) U.CopyText(self.copyText) end)
   U.newsRows[i]=row
  end
  text(page,'История оповещений',380,-213,16,350)
  text(page,'Здесь только оповещения, полученные, пока этот персонаж был онлайн.',380,-240,12,350)
  U.alertFeed=feed(380,-285,350,225)
+ button(page,'Скопировать объявления',380,-518,350,function() U.CopyText(U.alertCopyText) end)
 end
 function U.RefreshNews()
  local function fill(frame,rows,empty)
@@ -370,12 +436,13 @@ function U.RefreshNews()
  local y=0
  for i,row in ipairs(U.newsRows) do
   if news[i] then
+   row.copyText=news[i]
    row.label:SetText(M.Plain(news[i]))
    row:ClearAllPoints();row:SetPoint('TOPLEFT',0,-y)
    local height=math.max(30,row.label:GetStringHeight()+12)
    row:SetHeight(height);row:Show()
    y=y+height
-  else row:Hide() end
+  else row.copyText=nil;row:Hide() end
  end
  U.newsContent:SetHeight(math.max(1,y))
  U.newsFeed:SetVerticalScroll(math.min(U.newsFeed:GetVerticalScroll(),math.max(0,y-U.newsFeed:GetHeight())))
@@ -386,12 +453,14 @@ function U.RefreshNews()
   end
  end
  fill(U.alertFeed,alerts,'Полученных оповещений пока нет.')
+ U.alertCopyText=table.concat(alerts,'\n\n')
 end
 local function guildInfo(page)
  heading(page,'Информация о гильдии','Связь, офицеры и памятка для участников')
  text(page,'Описание гильдии',0,-78,18,720)
  U.guildDescription=text(page,'',0,-107,14,720)
  U.guildDescription:SetHeight(66)
+ button(page,'Скопировать описание / ссылки',410,-72,310,function() U.CopyText(A.GuildDescription()) end)
  local sections={
   {'Discord','Здесь будет ссылка на сервер гильдии.'},
   {'Офицеры','Здесь появятся имена офицеров и их обязанности.'},
@@ -405,32 +474,20 @@ local function guildInfo(page)
  button(page,'Сведения в окне Blizzard',0,-402,300,handoff)
 end
 local function about(page)
- local version=C_AddOns and C_AddOns.GetAddOnMetadata and C_AddOns.GetAddOnMetadata('WinxGuild','Version')
+ local version=C_AddOns and C_AddOns.GetAddOnMetadata and C_AddOns.GetAddOnMetadata('GuildPanel','Version')
  heading(page,'Guild Panel','Окно гильдии для WoW Forever'..(version and '  /  '..version or ''))
  text(page,'Краткая инструкция',0,-82,18,720)
  local tips={
-  '/guildpanel, /winx или щелчок по эмблеме у миникарты открывает окно.',
+  '/guildpanel или щелчок по эмблеме у миникарты открывает окно.',
   'В «Обзоре» и «Участниках» можно найти согильдийцев и посмотреть, кто онлайн.',
   'В чате Enter отправляет сообщение, @ помогает выбрать имя, Shift-клик вставляет предмет.',
   'В «Новостях» есть сообщение дня и переход в штатное окно WoW.',
   'В «Настройках» можно выбрать тему, размер текста и прозрачность.',
  }
  for i,tip in ipairs(tips) do text(page,tip,0,-117-(i-1)*32,14,730) end
- local jeweler=text(page,'ЮВЕЛИРКА',21,-315,18)
- for _,side in ipairs({'LEFT','RIGHT'}) do
-  local diamond=page:CreateTexture(nil,'ARTWORK')
-  diamond:SetSize(9,9)
-  diamond:SetPoint('CENTER',jeweler,side,side=='LEFT' and -13 or 13,0)
-  diamond:SetColorTexture(0.48,0.85,1,1)
-  diamond:SetRotation(math.pi/4)
- end
- local invite='https://discord.gg/uGGYWqZsxc'
- local link=edit(page,6,-345,350,'Приглашение в Discord «ЮВЕЛИРКА»')
- link:SetScript('OnTextChanged',function(box,user) if user then box:SetText(invite) end end)
- link:SetText(invite)
- button(page,'Выделить ссылку',375,-345,190,function() link:SetFocus();link:HighlightText() end)
- text(page,'Выделите ссылку и нажмите Ctrl+C, чтобы скопировать.',0,-387,13,720)
- text(page,'В Discord «ЮВЕЛИРКА» можно задать вопрос по аддону Guild Panel.',0,-413,13,720)
+ text(page,'Head Hunters',0,-315,22,720)
+ text(page,'Создатель в игре: Трупак Недобитый',0,-352,16,720)
+ button(page,'Скопировать ссылки гильдии',0,-397,350,function() U.CopyText(A.GuildDescription()) end)
 end
 local function manage(page)
  heading(page,'Инструменты гильдии','Для главы и офицеров • действуют настоящие права вашего ранга')
@@ -592,7 +649,7 @@ local function notes(page)
 end
 local function settings(page)
  heading(page,'Оформление под настроение','Личные настройки • не меняют оформление у других участников')
- local names={{'fairy','Феечки Винкс'},{'dark','Тёмная'},{'azeroth','Азерот'},{'forever','Forever / стандартная'}}
+ local names={{'headhunter','Head Hunters'},{'dark','Тёмная'},{'azeroth','Азерот'},{'forever','Forever / стандартная'}}
  for i,v in ipairs(names) do
   local key=v[1]
   local b=button(page,v[2],((i-1)%2)*370,-78-math.floor((i-1)/2)*40,350,function() U.settings.theme=key;U.Paint() end)
@@ -645,6 +702,7 @@ function U.Refresh()
  if not U.window then return end
  local name=U.settings.displayName~='' and U.settings.displayName or A.guild or 'Гильдейский дом'
  if U.lastGuild~=A.guild then
+  U.classFilter=nil;U.chatDrafts={}
   U.selected=nil;U.lastGuild=A.guild;U.page=1;U.overviewPage=1;U.overviewFilter='all'
   U.chatQuery='';U.chatSearch:SetText('')
   if U.composer then U.composer:SetText('') end
@@ -677,7 +735,10 @@ function U.Refresh()
 end
 function U.RefreshRoster()
  U.onlineButton.label:SetText('Только онлайн: '..(U.online and 'да' or 'нет'))
- local filtered=M.Filter(A.rows,U.query,U.online,U.sort,U.descending)
+ local classLabel=U.classFilter or 'Все классы'
+ for _,option in ipairs(M.ClassOptions(A.rows)) do if option.key==U.classFilter then classLabel=option.label end end
+ U.classPicker.label:SetText(M.Plain(classLabel))
+ local filtered=M.Filter(A.rows,U.query,U.online,U.sort,U.descending,U.classFilter)
  local size,gap=rosterPageSize(U.pages.roster:GetHeight())
  if U.rosterPageSize and U.rosterPageSize~=size then
   U.page=math.floor((U.page-1)*U.rosterPageSize/size)+1
@@ -705,13 +766,24 @@ function U.RefreshRoster()
 end
 function U.Create(settingsValue,writable)
  U.settings=settingsValue;U.writable=writable
- local f=CreateFrame('Frame','WinxGuildWindow',UIParent,'BackdropTemplate');U.window=f
+ local f=CreateFrame('Frame','GuildPanelWindow',UIParent,'BackdropTemplate');U.window=f
  f:SetSize(settingsValue.width or 1060,settingsValue.height or 700)
  f:SetPoint('CENTER',UIParent,'CENTER',settingsValue.x or 0,settingsValue.y or 0)
  f:SetClampedToScreen(true);f:SetMovable(true);f:SetResizable(true)
  if f.SetResizeBounds then f:SetResizeBounds(1020,700,1500,1000) end
  f:EnableMouse(true);f:SetFrameStrata('DIALOG')
  U.background=f:CreateTexture(nil,'BACKGROUND');U.background:SetAllPoints()
+ U.bloodDrips={}
+ for i=1,21 do
+  local x=22+(i-1)*46
+  local length=7+(i*17)%29
+  local drip=f:CreateTexture(nil,'BORDER');drip:SetSize(3+(i%3),length)
+  drip:SetPoint('TOPLEFT',x,-2);drip:SetColorTexture(0.48+(i%3)*0.06,0.015,0.035,0.9)
+  U.bloodDrips[#U.bloodDrips+1]=drip
+  local tip=f:CreateTexture(nil,'BORDER');tip:SetSize(4,4);tip:SetRotation(math.pi/4)
+  tip:SetPoint('TOPLEFT',x,-length);tip:SetColorTexture(0.53,0.015,0.035,0.9)
+  U.bloodDrips[#U.bloodDrips+1]=tip
+ end
  local chrome=CreateFrame('Frame',nil,f,'BackdropTemplate')
  chrome:SetAllPoints();chrome:SetFrameLevel(f:GetFrameLevel())
  U.stockChrome=chrome
@@ -733,8 +805,8 @@ function U.Create(settingsValue,writable)
  end
  chrome:Hide()
  local side=CreateFrame('Frame',nil,f);side:SetPoint('TOPLEFT',12,-12);side:SetPoint('BOTTOMLEFT',12,12);side:SetWidth(184);surface(side)
- U.fairyCrest=side:CreateTexture(nil,'ARTWORK')
- text(side,'GUILD PANEL',12,-86,16,160):SetJustifyH('CENTER')
+ U.guildCrest=side:CreateTexture(nil,'ARTWORK')
+ text(side,'HEAD HUNTERS',12,-86,16,160):SetJustifyH('CENTER')
  text(side,'Ваш гильдейский дом',12,-111,11,160):SetJustifyH('CENTER')
  local tabs={{'overview','Обзор'},{'roster','Участники'},{'chat','Чат гильдии'},{'news','Новости'},{'info','Информация'},{'manage','Управление'},{'notes','Заметки'},{'settings','Настройки'},{'about','Об аддоне'}}
  for i,v in ipairs(tabs) do
@@ -788,7 +860,7 @@ function U.Create(settingsValue,writable)
  end
  resize:SetScript('OnMouseDown',function() f:StartSizing('BOTTOMRIGHT') end)
  resize:SetScript('OnMouseUp',function() f:StopMovingOrSizing();U.settings.width=f:GetWidth();U.settings.height=f:GetHeight() end)
- if UISpecialFrames then table.insert(UISpecialFrames,'WinxGuildWindow') end
+ if UISpecialFrames then table.insert(UISpecialFrames,'GuildPanelWindow') end
  local launcher=button(UIParent,'',0,0,44,function(_,mouse)
   if mouse=='RightButton' then
    A.Refresh();f:Show();U.ShowTab('settings')

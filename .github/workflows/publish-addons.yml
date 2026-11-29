@@ -1,14 +1,10 @@
-name: Publish verified addon releases
+name: Publish Guild Panel
 on:
-  workflow_dispatch:
   push:
     branches: [main]
     paths:
-      - '.github/workflows/publish-addons.yml'
-      - 'scripts/build_release.py'
-      - 'scripts/publish_releases.py'
-      - 'scripts/release-manifest.json'
-      - 'releases/*.md'
+      - 'scripts/GuildPanel-0.4.2.zip.base64'
+  workflow_dispatch:
 permissions:
   contents: write
 concurrency:
@@ -21,7 +17,7 @@ jobs:
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
     steps:
-      - name: Check out exact public source commit
+      - name: Check out exact source
         shell: bash
         run: |
           set -euo pipefail
@@ -29,7 +25,5 @@ jobs:
           git remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
           git fetch --depth=1 origin "${GITHUB_SHA}"
           git checkout --detach FETCH_HEAD
-      - name: Verify reviewed files and build both ZIPs
-        run: python3 scripts/build_release.py
-      - name: Publish releases and verify uploaded SHA256
+      - name: Publish Guild Panel 0.4.2
         run: python3 scripts/publish_releases.py

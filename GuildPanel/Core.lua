@@ -1,11 +1,11 @@
-local M,A,U=WinxGuildModel,WinxGuildClient,WinxGuildUI
+local M,A,U=GuildPanelModel,GuildPanelClient,GuildPanelUI
 local events=CreateFrame('Frame')
 events:RegisterEvent('ADDON_LOADED')
 events:SetScript('OnEvent',function(_,event,...)
  if event=='ADDON_LOADED' then
-  if (...)~='WinxGuild' then return end
-  local settings,writable=M.Settings(WinxGuildSettings)
-  if writable then WinxGuildSettings=settings end
+  if (...)~='GuildPanel' then return end
+  local settings,writable=M.Settings(GuildPanelSettings)
+  if writable then GuildPanelSettings=settings end
   U.Create(settings,writable)
   events:UnregisterEvent('ADDON_LOADED')
   events:RegisterEvent('PLAYER_GUILD_UPDATE');events:RegisterEvent('GUILD_ROSTER_UPDATE')
@@ -17,15 +17,24 @@ events:SetScript('OnEvent',function(_,event,...)
   events:RegisterEvent('CLUB_MESSAGE_HISTORY_RECEIVED');events:RegisterEvent('CLUB_MESSAGE_UPDATED')
   events:RegisterEvent('CLUB_STREAMS_LOADED')
   events:RegisterEvent('ZONE_CHANGED_NEW_AREA')
+  events:RegisterEvent('CLUB_MESSAGE_ADDED')
+  events:RegisterEvent('CLUB_STREAM_ADDED');events:RegisterEvent('CLUB_STREAM_REMOVED')
+  events:RegisterEvent('CLUB_STREAM_UPDATED');events:RegisterEvent('CLUB_STREAM_SUBSCRIBED')
+  events:RegisterEvent('CLUB_STREAM_UNSUBSCRIBED')
  elseif event=='ZONE_CHANGED_NEW_AREA' then
   if U.window:IsShown() and U.tab=='overview' then U.Refresh() end
  elseif event=='CHAT_MSG_GUILD' then
   local message,author=...;local row=A.Receive(message,author)
-  if row then U.NewMessage(A.IsOwnChatMessage(author,select(12,...))) end
+  if row and not A.selectedChat then U.NewMessage(A.IsOwnChatMessage(author,select(12,...))) end
   local alert,sender=A.ReceiveChatAnnouncement(message,author)
   if alert then
    U.ShowAnnouncement(alert,sender)
    if U.window:IsShown() and U.tab=='news' then U.RefreshNews() end
+  end
+ elseif event=='CLUB_MESSAGE_ADDED' then
+  if A.MatchesChatEvent(...) then
+   if U.window:IsShown() and U.tab=='chat' and U.followChat then A.History(false,U.historyPreview) end
+   U.NewMessage(false)
   end
  elseif event=='CHAT_MSG_ADDON_LOGGED' then
   local message,sender=A.ReceiveAnnouncement(...)
@@ -42,7 +51,12 @@ events:SetScript('OnEvent',function(_,event,...)
    local _,msg=A.History(true,U.historyPreview)
    U.Refresh();U.Status(msg)
   end
- elseif event=='CLUB_MESSAGE_HISTORY_RECEIVED' or event=='CLUB_MESSAGE_UPDATED' or event=='CLUB_STREAMS_LOADED' then
+ elseif event=='CLUB_MESSAGE_HISTORY_RECEIVED' or event=='CLUB_MESSAGE_UPDATED' or event=='CLUB_STREAMS_LOADED'
+  or event=='CLUB_STREAM_ADDED' or event=='CLUB_STREAM_REMOVED' or event=='CLUB_STREAM_UPDATED'
+  or event=='CLUB_STREAM_SUBSCRIBED' or event=='CLUB_STREAM_UNSUBSCRIBED' then
+  if event=='CLUB_STREAM_REMOVED' or event=='CLUB_STREAM_UNSUBSCRIBED' then
+   if A.MatchesChatEvent(...) then A.history={} end
+  end
   if U.window:IsShown() and U.tab=='chat' then
    local _,msg=A.History(event=='CLUB_STREAMS_LOADED',U.historyPreview)
    U.Refresh();U.Status(msg)
@@ -51,10 +65,13 @@ events:SetScript('OnEvent',function(_,event,...)
   A.Read()
   if U.window:IsShown() then U.Refresh() end
  end
+ if A.selectedChat and not A.SelectedChat() then
+  A.history={}
+  if U.chatFrame then U.chatFrame:Clear();U.replyTargets={} end
+ end
 end)
-SLASH_WINXGUILD1='/winx'
-SLASH_WINXGUILD2='/guildpanel'
-SlashCmdList.WINXGUILD=function(command)
+SLASH_GUILDPANEL1='/guildpanel'
+SlashCmdList.GUILDPANEL=function(command)
  local action,message=(command or ''):match('^(%S+)%s*(.-)%s*$')
  if action=='announce' then
   local _,status=A.SendAnnouncement(message)
