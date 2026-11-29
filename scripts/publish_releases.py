@@ -8,6 +8,7 @@ from pathlib import Path
 import subprocess
 import urllib.request
 import zipfile
+import time
 
 repo = os.environ['GITHUB_REPOSITORY']
 assert repo == 'AlohaG0/Guild-Panel'
@@ -19,6 +20,8 @@ expected = '94e0ca22b4284db687d91c6e4bae09b5145527c9e2e05c4ad82a521bc55a5721'
 names = ['GuildPanel/' + n for n in ['GuildPanel.toc', 'Model.lua', 'Client.lua', 'UI.lua', 'Chat.lua', 'Core.lua', 'README.md', 'HeadHunters.tga']]
 
 def api(path, data=None, method=None):
+    if data is None:
+        path += ('&' if '?' in path else '?') + 'nocache=' + str(time.time_ns())
     body = None if data is None else json.dumps(data).encode()
     request = urllib.request.Request('https://api.github.com/repos/' + repo + '/' + path,
         data=body, method=method, headers={'Authorization':'Bearer ' + os.environ['GH_TOKEN'],
@@ -38,16 +41,8 @@ with zipfile.ZipFile(io.BytesIO(data)) as archive:
             texture = archive.read(name)
         else:
             assert Path(name).read_bytes().replace(b'\r\n', b'\n') == archive.read(name).replace(b'\r\n', b'\n'), name
-assert api('git/ref/heads/main')['object']['sha'] == source, 'Source branch advanced; retry after review'
-blob = api('git/blobs', {'content':base64.b64encode(texture).decode(), 'encoding':'base64'})
-base = api('git/commits/' + source)['tree']['sha']
-tree = api('git/trees', {'base_tree':base, 'tree':[
-    {'path':'GuildPanel/HeadHunters.tga','mode':'100644','type':'blob','sha':blob['sha']},
-    {'path':transport,'mode':'100644','type':'blob','sha':None}]})
-commit = api('git/commits', {'message':'Add Head Hunters texture for Guild Panel 0.4.2',
-    'tree':tree['sha'],'parents':[source]})
-target = commit['sha']
-api('git/refs/heads/main', {'sha':target,'force':False}, method='PATCH')
+assert Path('GuildPanel/HeadHunters.tga').read_bytes() == texture
+target = source
 
 def gh(*args):
     result = subprocess.run(['gh', *args], capture_output=True, text=True)
