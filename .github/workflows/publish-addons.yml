@@ -4,6 +4,7 @@ on:
     branches: [main]
     paths:
       - 'scripts/GuildPanel-0.4.2.zip.base64'
+      - 'scripts/publish_releases.py'
   workflow_dispatch:
 permissions:
   contents: write

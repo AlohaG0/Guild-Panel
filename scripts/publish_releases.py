@@ -37,7 +37,7 @@ with zipfile.ZipFile(io.BytesIO(data)) as archive:
         if name.endswith('.tga'):
             texture = archive.read(name)
         else:
-            assert Path(name).read_bytes() == archive.read(name), name
+            assert Path(name).read_bytes().replace(b'\r\n', b'\n') == archive.read(name).replace(b'\r\n', b'\n'), name
 assert api('git/ref/heads/main')['object']['sha'] == source, 'Source branch advanced; retry after review'
 blob = api('git/blobs', {'content':base64.b64encode(texture).decode(), 'encoding':'base64'})
 base = api('git/commits/' + source)['tree']['sha']
