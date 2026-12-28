@@ -1,4 +1,4 @@
-"""Build Guild Panel from the release commit. Publishing requires GitHub Actions."""
+"""Build Guild Panel or Tank Tools (--tank). Publishing requires GitHub Actions."""
 import hashlib
 import json
 import os
@@ -9,25 +9,43 @@ import time
 import zipfile
 
 REPO = "AlohaG0/Guild-Panel"
-VERSION = "0.7.2"
-TAG = "v" + VERSION
-NAME = "GuildPanel-" + VERSION
-NOTES = Path("releases") / (NAME + ".md")
-FILES = ("GuildPanel.toc", "Model.lua", "Client.lua", "Members.lua", "UI.lua",
-         "Chat.lua", "Core.lua", "README.md", "HeadHunters.tga", "BloodIron.tga")
+TANK = "--tank" in sys.argv[1:]
+if TANK:
+    VERSION = "1.1.6"
+    FOLDER = "TankAlertsForever"
+    TAG = "tank-tools-v" + VERSION
+    TITLE = f"Tank Tools Forever {VERSION}"
+    LUA = ("Locale.lua", "Bootstrap.lua", "Style.lua", "Chat.lua", "TankAlertsForever.lua",
+           "Shout.lua", "Ready.lua", "SettingsWindow.lua")
+    MEDIA = ("BattleShout", "BattleShoutVariant1", "BattleShoutVariant2", "BattleShoutVariant3",
+             "RoundedFrame", "RoundedMask")
+    ASSETS = tuple(f"Media/{icon}.tga" for icon in MEDIA) + tuple(
+        f"Sounds/{voice}_{level:03d}.wav"
+        for voice in ("krik", "shout_en") for level in range(10, 101, 10))
+else:
+    VERSION = "0.7.2"
+    FOLDER = "GuildPanel"
+    TAG = "v" + VERSION
+    TITLE = f"Guild Panel {VERSION} — Head Hunters"
+    LUA = ("Model.lua", "Client.lua", "Members.lua", "UI.lua", "Chat.lua", "Core.lua")
+    ASSETS = ("HeadHunters.tga", "BloodIron.tga")
+
+NAME = f"{FOLDER}-{VERSION}"
+NOTES = Path("releases") / (f"TankTools-{VERSION}.md" if TANK else NAME + ".md")
+FILES = (FOLDER + ".toc", *LUA, "README.md", *ASSETS)
 
 
 def build():
-    paths = [Path("GuildPanel") / name for name in FILES]
+    paths = [Path(FOLDER) / name for name in FILES]
     sources = {}
     for path in paths:
         data = path.read_bytes()
-        if path.suffix != ".tga":
+        if path.suffix in {".toc", ".lua", ".md"}:
             data = data.replace(b"\r\n", b"\n")
         sources[path.as_posix()] = data
-    toc = sources["GuildPanel/GuildPanel.toc"].decode("utf-8").splitlines()
+    toc = sources[f"{FOLDER}/{FOLDER}.toc"].decode("utf-8").splitlines()
     if ("## Version: " + VERSION not in toc or
-            [line for line in toc if line.endswith(".lua")] != list(FILES[1:7])):
+            [line for line in toc if line.endswith(".lua")] != list(LUA)):
         raise ValueError("Check the package version and Lua load order")
     artifact = Path("dist") / (NAME + ".zip")
     artifact.parent.mkdir(exist_ok=True)
@@ -60,7 +78,7 @@ def publish(artifact, digest):
     source = os.environ["GITHUB_SHA"]
     if subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip() != source:
         raise SystemExit("Unexpected checkout")
-    title = f"Guild Panel {VERSION} — Head Hunters"
+    title = TITLE
     def lookup():
         response = subprocess.check_output(
             ["gh", "api", f"repos/{REPO}/releases?per_page=100"], text=True)
@@ -97,11 +115,11 @@ def publish(artifact, digest):
     if (len(assets) != 1 or assets[0]["name"] != artifact.name or
             assets[0]["state"] != "uploaded" or assets[0]["digest"] != digest):
         raise SystemExit("Release asset verification failed")
-    gh("release", "edit", TAG, "--draft=false", "--latest=true")
+    gh("release", "edit", TAG, "--draft=false", "--latest=false" if TANK else "--latest=true")
     print("Published", draft["html_url"], digest)
 
 
 if __name__ == "__main__":
     package = build()
-    if sys.argv[1:] == ["--publish"]:
+    if sys.argv[1:] in (["--publish"], ["--tank", "--publish"]):
         publish(*package)

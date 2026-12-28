@@ -1,10 +1,16 @@
-name: Publish Guild Panel
+name: Publish addons
 on:
   push:
     branches: [main]
     paths:
       - 'releases/GuildPanel-*.md'
+      - 'releases/TankTools-*.md'
   workflow_dispatch:
+    inputs:
+      addon:
+        type: choice
+        options: [GuildPanel, TankTools]
+        default: GuildPanel
 permissions:
   contents: write
 concurrency:
@@ -23,7 +29,23 @@ jobs:
           set -euo pipefail
           git init .
           git remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
-          git fetch --depth=1 origin "${GITHUB_SHA}"
+          git fetch --depth=2 origin "${GITHUB_SHA}"
           git checkout --detach FETCH_HEAD
-      - name: Build, verify and publish Guild Panel
-        run: python3 scripts/publish_releases.py --publish
+      - name: Build, verify and publish selected releases
+        env:
+          ADDON: ${{ inputs.addon }}
+        run: |
+          set -euo pipefail
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+            notes=$(git diff --name-only HEAD^ HEAD -- releases/)
+            if grep -q '^releases/GuildPanel-.*\.md$' <<< "$notes"; then
+              python3 scripts/publish_releases.py --publish
+            fi
+            if grep -q '^releases/TankTools-.*\.md$' <<< "$notes"; then
+              python3 scripts/publish_releases.py --tank --publish
+            fi
+          elif [[ "$ADDON" == TankTools ]]; then
+            python3 scripts/publish_releases.py --tank --publish
+          elif [[ "$ADDON" == GuildPanel ]]; then
+            python3 scripts/publish_releases.py --publish
+          fi

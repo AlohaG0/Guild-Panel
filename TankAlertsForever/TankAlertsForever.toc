@@ -1,9 +1,16 @@
 ## Interface: 16001
 ## Title: Tank Tools Forever
+## IconTexture: Interface\AddOns\TankAlertsForever\Media\BattleShout.tga
 ## Notes: Warrior alerts, Battle Shout status and sound settings
-## Version: 1.0.0
+## Version: 1.1.6
 ## SavedVariables: TankAlertsForeverDB
 
+Locale.lua
+Bootstrap.lua
 Style.lua
+Chat.lua
 TankAlertsForever.lua
 Shout.lua
+Ready.lua
+
+SettingsWindow.lua

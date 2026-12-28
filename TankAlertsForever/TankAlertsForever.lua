@@ -1,12 +1,14 @@
+TankToolsForeverRegisterModule(function()
+local L = TankToolsForeverText
 local spells = {
-    [12975] = "Ни шагу назад",
-    [871] = "Глухая оборона",
-    [20230] = "Возмездие",
+    [12975] = L("Ни шагу назад"),
+    [871] = L("Глухая оборона"),
+    [20230] = L("Возмездие"),
 }
 local kicks = {
-    [6552] = "Зуботычина", [6554] = "Зуботычина",
-    [72] = "Удар щитом", [1671] = "Удар щитом",
-    [1672] = "Удар щитом", [29704] = "Удар щитом",
+    [6552] = L("Зуботычина"), [6554] = L("Зуботычина"),
+    [72] = L("Удар щитом"), [1671] = L("Удар щитом"),
+    [1672] = L("Удар щитом"), [29704] = L("Удар щитом"),
 }
 local alert = CreateFrame("Frame", "TankAlertsForeverAlert", UIParent, "BackdropTemplate")
 alert:SetBackdrop({bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 1})
@@ -20,7 +22,8 @@ alertText:SetPoint("CENTER")
 alert:Hide()
 
 local hideTimer
-local function showScreenAlert(message)
+local function showScreenAlert(message, testing)
+    alert:SetFrameStrata(testing and "FULLSCREEN_DIALOG" or "HIGH")
     if hideTimer then
         hideTimer:Cancel()
     end
@@ -32,80 +35,66 @@ local function showScreenAlert(message)
     end)
 end
 
-local lastSent = {}
-local blockedByClient = false
+local C = TankToolsForeverChat
 local testStatus
-local function sendGroupAlert(groupMessage)
-    if TankAlertsForeverDB.groupChat == false then
-        return "Включи сообщения в чат в настройках."
-    end
-    local sendChat = C_ChatInfo and C_ChatInfo.SendChatMessage
-    if not sendChat then
-        return "API чата недоступен."
-    end
-    if blockedByClient then
-        return "Автоанонс заблокирован клиентом до /reload."
-    end
-    local channel = "PARTY"
-    if IsInGroup(LE_PARTY_CATEGORY_INSTANCE) then
-        channel = "INSTANCE_CHAT"
-    elseif IsInRaid() then
-        channel = "RAID"
-    elseif not IsInGroup() then
-        return "Для теста чата вступи в группу или рейд."
-    end
-    local now = GetTime()
-    local previous = lastSent[groupMessage]
-    if previous and now - previous < 3 then
-        return "Повтори тест через несколько секунд."
-    end
-    if C_ChatInfo.AreOutgoingAddonChatMessagesRestricted and C_ChatInfo.AreOutgoingAddonChatMessagesRestricted() then
-
-        return "Клиент ограничил сообщения аддонов."
-    end
-    if C_ChatInfo.InChatMessagingLockdown and C_ChatInfo.InChatMessagingLockdown() then
-        return "Автоанонс недоступен в текущем боевом режиме."
-    end
-
-    local ok = pcall(sendChat, groupMessage, channel)
-    if not ok then
-        blockedByClient = true
-        return "API чата отклонил отправку."
-    end
-    if blockedByClient then return "Игра заблокировала автоанонс." end
-    lastSent[groupMessage] = now
-    return "Вызван API отправки в групповой чат."
+local function sendGroupAlert(message, source, spell)
+    return C.Send(message, source or "TEST", spell)
 end
 
-local function showAlert(message, groupMessage)
-    showScreenAlert(message)
-    local result = sendGroupAlert(groupMessage)
+local function showAlert(message, groupMessage, defensive, spell)
+    if defensive and TankAlertsForeverDB.screenDefensives == true then
+        showScreenAlert(message)
+    end
+    local result = sendGroupAlert(groupMessage, (defensive or spell) and "ABILITY" or "INTERRUPT", spell)
     if testStatus then testStatus:SetText(result) end
 end
 
 local panel = CreateFrame("Frame", "TankAlertsForeverPanel", UIParent, "BackdropTemplate")
-ForeverAlertsStyle.Panel(panel)
-panel:SetSize(440, 425)
+TankToolsForeverStyle.Panel(panel)
+panel:SetSize(440, 508)
 panel:SetPoint("CENTER")
 panel:SetFrameStrata("DIALOG")
 panel:EnableMouse(true)
 local title = panel:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
 title:SetPoint("TOPLEFT", 20, -18)
 title:SetTextColor(0.86, 0.65, 0.50)
-title:SetText("Tank Tools Forever")
+title:SetText(L("Оповещения в группу"))
+local Style = TankToolsForeverStyle
+Style.Block(panel, 6, 46, 424, 109)
+Style.Block(panel, 6, 270, 424, 76)
+Style.Block(panel, 6, 414, 424, 80)
+Style.Block(panel, 6, 353, 424, 54)
 panel:Hide()
 table.insert(UISpecialFrames, panel:GetName())
 
-local function option(label, offset, key)
-    local checkbox = CreateFrame("CheckButton", nil, panel, "UICheckButtonTemplate")
+local experimental = CreateFrame("Frame", "TankToolsForeverExperimental", UIParent)
+experimental:SetSize(440, 440)
+experimental:Hide()
+Style.Block(experimental, 6, 108, 424, 180)
+local experimentalTitle = experimental:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
+experimentalTitle:SetPoint("TOPLEFT", 20, -18)
+experimentalTitle:SetText(L("Экспериментальные функции"))
+local experimentalHint = experimental:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+experimentalHint:SetPoint("TOPLEFT", 20, -55)
+experimentalHint:SetWidth(400)
+experimentalHint:SetJustifyH("LEFT")
+experimentalHint:SetText(L("Работа прерываний не подтверждена. Промахи недоступны. Объявления прерываний идут только в выбранный чат при включённой отправке."))
+local experimentalStatus = experimental:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+experimentalStatus:SetPoint("TOPLEFT", 20, -305)
+experimentalStatus:SetWidth(400)
+experimentalStatus:SetJustifyH("LEFT")
+local function option(label, offset, key, parent)
+    local checkbox = CreateFrame("CheckButton", key and ("TankToolsForeverOption_" .. key) or nil, parent or panel, "UICheckButtonTemplate")
     checkbox:SetPoint("TOPLEFT", 14, offset - 20)
-    ForeverAlertsStyle.Check(checkbox)
+    TankToolsForeverStyle.Check(checkbox)
     local caption = checkbox:CreateFontString(nil, "OVERLAY", key and "GameFontHighlight" or "GameFontDisable")
     caption:SetPoint("LEFT", checkbox, "RIGHT", 2, 0)
     caption:SetText(label)
     if key then
         checkbox:SetScript("OnClick", function(self)
             TankAlertsForeverDB[key] = self:GetChecked() == true
+            self.paintSwitch(self:GetChecked())
+            if key == "screenDefensives" and not TankAlertsForeverDB[key] then alert:Hide() end
         end)
     else
         checkbox:Disable()
@@ -113,43 +102,54 @@ local function option(label, offset, key)
     return checkbox
 end
 
-local defensives = option("Защитные способности и Возмездие", -31, "defensives")
-local interrupts = option("Успешное прерывание цели", -58, "interrupts")
-local groupChat = option("Сообщать в чат группы или рейда", -85, "groupChat")
-option("Мои промахи", -112)
-option("Провал Провокации", -139)
-local abilityUsed = option("Сообщать применение вместо результата", -170, "abilityUsed")
-local help = panel:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
-help:SetPoint("TOPLEFT", 18, -230)
-help:SetText("Для промахов нет подтверждённого источника данных.")
+local defensives = option(L("Защитные способности и Возмездие"), -31, "defensives")
+local interrupts = option(L("Успешное прерывание цели"), -100, "interrupts", experimental)
+local groupChat = option(L("Сообщать в чат группы или рейда"), -65, "groupChat")
+option(L("Мои промахи"), -180, nil, experimental)
+option(L("Провал Провокации"), -220, nil, experimental)
+local abilityUsed = option(L("Сообщать применение вместо результата"), -140, "abilityUsed", experimental)
+local screenDefensives = option(L("Показывать сейвы по центру экрана"), -100, "screenDefensives")
+local selectedExample = Style.Examples(panel, spells)
 
 testStatus = panel:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-testStatus:SetPoint("BOTTOMLEFT", 18, 13)
+testStatus:SetPoint("TOPLEFT", 16, -355)
 testStatus:SetWidth(400)
+testStatus:SetHeight(50)
+C.OnStatus = function(text) testStatus:SetText(text); experimentalStatus:SetText(text) end
 testStatus:SetJustifyH("LEFT")
+testStatus:SetText(L("Прерывания и недоступные функции перенесены во вкладку Эксперименты."))
 
 local screenTest = CreateFrame("Button", "TankAlertsForeverScreenTest", panel, "UIPanelButtonTemplate")
-screenTest:SetSize(130, 24)
-screenTest:SetPoint("TOPLEFT", 16, -255)
-ForeverAlertsStyle.Button(screenTest)
-screenTest:SetText("Тест на экране")
+screenTest:SetSize(195, 24)
+screenTest:SetPoint("TOPLEFT", 16, -315)
+TankToolsForeverStyle.Button(screenTest)
+screenTest:SetText(L("Тест на экране"))
 screenTest:SetScript("OnClick", function()
-    showScreenAlert("[Тест] Ни шагу назад — применено")
-    testStatus:SetText("Показано тестовое уведомление.")
+    if TankAlertsForeverDB.paused then
+        testStatus:SetText(TankAlertsForeverDB.language == "en" and "Alerts paused" or "Оповещения на паузе")
+        return
+    end
+    showScreenAlert(selectedExample(), true)
+    testStatus:SetText(L("Показано тестовое уведомление."))
 end)
 
 local chatTest = CreateFrame("Button", "TankAlertsForeverChatTest", panel, "UIPanelButtonTemplate")
-chatTest:SetSize(130, 24)
-chatTest:SetPoint("LEFT", screenTest, "RIGHT", 8, 0)
-ForeverAlertsStyle.Button(chatTest)
-chatTest:SetText("Тест в чат")
+chatTest:SetSize(195, 24)
+chatTest:SetPoint("LEFT", screenTest, "RIGHT", 10, 0)
+TankToolsForeverStyle.Button(chatTest)
+chatTest:SetText(L("Тест в чат"))
 chatTest:SetScript("OnClick", function()
-    testStatus:SetText(sendGroupAlert("[Тест] Tank Alerts Forever"))
+    if TankAlertsForeverDB.paused then
+        testStatus:SetText(TankAlertsForeverDB.language == "en" and "Alerts paused" or "Оповещения на паузе")
+        return
+    end
+    testStatus:SetText(sendGroupAlert(L("[Тест] Tank Alerts Forever")))
 end)
 
 local macroPanel = CreateFrame("Frame", "TankAlertsForeverMacros", UIParent, "BackdropTemplate")
-ForeverAlertsStyle.Panel(macroPanel)
+TankToolsForeverStyle.Panel(macroPanel)
 macroPanel:SetSize(440, 280)
+TankToolsForeverStyle.Block(macroPanel, 8, 110, 416, 108)
 macroPanel:SetPoint("CENTER")
 macroPanel:SetFrameStrata("DIALOG")
 macroPanel:EnableMouse(true)
@@ -157,7 +157,7 @@ macroPanel:Hide()
 table.insert(UISpecialFrames, "TankAlertsForeverMacros")
 local macroTitle = macroPanel:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
 macroTitle:SetPoint("TOPLEFT", 20, -18)
-macroTitle:SetText("Анонс по нажатию способности")
+macroTitle:SetText(L("Анонс по нажатию способности"))
 macroTitle:SetTextColor(0.86, 0.65, 0.50)
 local macroText = CreateFrame("EditBox", "TankAlertsForeverMacroText", macroPanel)
 macroText:SetPoint("TOPLEFT", 22, -115)
@@ -167,122 +167,60 @@ macroText:SetAutoFocus(false)
 macroText:SetFontObject("ChatFontNormal")
 macroText:SetMaxLetters(255)
 macroText:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
-local macroSpell, macroRaid = "Ни шагу назад", false
+local macroSpell, macroRaid = L("Ни шагу назад"), false
+local channelButton
 local function refreshMacro()
+    if channelButton then channelButton:SetText(C.Label()) end
+    local channel = C.Resolve() or (TankAlertsForeverDB.chatChannel ~= "AUTO" and TankAlertsForeverDB.chatChannel) or "PARTY"
+    local command = ({PARTY = "p", RAID = "ra", INSTANCE_CHAT = "i", RAID_WARNING = "rw"})[channel] or "p"
     macroText:SetText("#showtooltip " .. macroSpell .. "\n/cast " .. macroSpell
-        .. "\n/stopmacro [nogroup]\n/" .. (macroRaid and "ra" or "p") .. " Использую: " .. macroSpell)
+        .. "\n/stopmacro [nogroup]\n/" .. command .. L(" Использую: ") .. macroSpell)
     macroText:HighlightText()
 end
-for i, name in ipairs({"Ни шагу назад", "Глухая оборона", "Возмездие"}) do
+for i, name in ipairs({L("Ни шагу назад"), L("Глухая оборона"), L("Возмездие")}) do
     local choose = CreateFrame("Button", nil, macroPanel, "UIPanelButtonTemplate")
     choose:SetSize(126, 24)
     choose:SetPoint("TOPLEFT", 20 + (i - 1) * 132, -55)
-    ForeverAlertsStyle.Button(choose)
+    TankToolsForeverStyle.Button(choose)
     choose:SetText(name)
     choose:SetScript("OnClick", function() macroSpell = name; refreshMacro() end)
 end
-local channelButton = CreateFrame("Button", nil, macroPanel, "UIPanelButtonTemplate")
-channelButton:SetSize(126, 24)
+channelButton = CreateFrame("Button", nil, macroPanel, "UIPanelButtonTemplate")
+channelButton:SetSize(390, 24)
 channelButton:SetPoint("TOPLEFT", 20, -85)
-ForeverAlertsStyle.Button(channelButton)
-channelButton:SetText("Канал: группа")
+TankToolsForeverStyle.Button(channelButton)
+channelButton:SetText(L("Канал: группа"))
+channelButton:SetText(C.Label())
 channelButton:SetScript("OnClick", function(self)
-    macroRaid = not macroRaid
-    self:SetText(macroRaid and "Канал: рейд" or "Канал: группа")
+    C.Cycle()
+    self:SetText(C.Label())
     refreshMacro()
 end)
 local macroHint = macroPanel:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
 macroHint:SetPoint("BOTTOMLEFT", 20, 20)
-macroHint:SetText("Скопируй в /macro и вынеси на панель. Отключи автоанонс.\nСообщение означает нажатие, успех применения не проверяется.")
-local macros = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate")
-macros:SetSize(268, 24)
-macros:SetPoint("TOPLEFT", 16, -286)
-ForeverAlertsStyle.Button(macros)
-macros:SetText("Макросы для анонса по нажатию")
-macros:SetScript("OnClick", function()
-    macroPanel:Show()
-    refreshMacro()
-end)
-local shoutSettings = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate")
-shoutSettings:SetSize(268, 24)
-shoutSettings:SetPoint("TOPLEFT", 16, -320)
-ForeverAlertsStyle.Button(shoutSettings)
-shoutSettings:SetText("Боевой крик · звук и громкость")
-shoutSettings:SetScript("OnClick", function()
-    if TankAlertsForeverOpenShout then TankAlertsForeverOpenShout() end
-end)
-
+macroHint:SetText(L("Скопируй в /macro и вынеси на панель. Отключи автоанонс.\nСообщение означает нажатие, успех применения не проверяется."))
+C.Attach(panel)
+TankToolsForeverRefreshExperimental = function()
+    TankToolsForeverStyle.SetSwitch(interrupts, TankAlertsForeverDB.interrupts ~= false)
+    TankToolsForeverStyle.SetSwitch(abilityUsed, TankAlertsForeverDB.abilityUsed == true)
+end
 local function togglePanel()
     if panel:IsShown() then
         panel:Hide()
         return
     end
-    defensives:SetChecked(TankAlertsForeverDB.defensives ~= false)
-    interrupts:SetChecked(TankAlertsForeverDB.interrupts ~= false)
-    groupChat:SetChecked(TankAlertsForeverDB.groupChat ~= false)
-    abilityUsed:SetChecked(TankAlertsForeverDB.abilityUsed == true)
+    TankToolsForeverStyle.SetSwitch(screenDefensives, TankAlertsForeverDB.screenDefensives == true)
+    TankToolsForeverStyle.SetSwitch(defensives, TankAlertsForeverDB.defensives ~= false)
+    TankToolsForeverStyle.SetSwitch(interrupts, TankAlertsForeverDB.interrupts ~= false)
+    TankToolsForeverStyle.SetSwitch(groupChat, TankAlertsForeverDB.groupChat ~= false)
+    TankToolsForeverStyle.SetSwitch(abilityUsed, TankAlertsForeverDB.abilityUsed == true)
 
-    if not blockedByClient then testStatus:SetText("") end
+    -- Preserve the last send result when the user opens settings.
     panel:Show()
 end
 
-SLASH_TANKALERTSFOREVER1 = "/tankalerts"
-SLASH_TANKALERTSFOREVER2 = "/tanktools"
-SlashCmdList.TANKALERTSFOREVER = togglePanel
-
-local launcher = CreateFrame("Button", "TankAlertsForeverLauncher", Minimap)
-launcher:SetSize(28, 28)
-launcher:SetPoint("BOTTOMLEFT", Minimap, "BOTTOMLEFT", 7, 7)
-launcher:SetFrameStrata("MEDIUM")
-launcher:RegisterForClicks("LeftButtonUp")
-launcher:RegisterForDrag("RightButton")
-launcher:SetNormalTexture("Interface\\Icons\\Ability_Warrior_ShieldWall")
-launcher:SetHighlightTexture("Interface\\Minimap\\UI-Minimap-ZoomButton-Highlight", "ADD")
-launcher:SetScript("OnClick", togglePanel)
-
-local function positionLauncher(angle)
-    launcher:ClearAllPoints()
-    launcher:SetPoint("CENTER", Minimap, "CENTER",
-        math.cos(angle) * Minimap:GetWidth() / 2,
-        math.sin(angle) * Minimap:GetHeight() / 2)
-end
-
-local function dragLauncher()
-    local centerX, centerY = Minimap:GetCenter()
-    if not centerX or not centerY then
-        return
-    end
-    local cursorX, cursorY = GetCursorPosition()
-    local scale = Minimap:GetEffectiveScale()
-    local x, y = cursorX / scale - centerX, cursorY / scale - centerY
-    if x == 0 and y == 0 then
-        return
-    end
-    local angle = math.atan2(y, x)
-    TankAlertsForeverDB.launcherAngle = angle
-    positionLauncher(angle)
-end
-
-launcher:SetScript("OnDragStart", function(self)
-    self:SetScript("OnUpdate", dragLauncher)
-end)
-launcher:SetScript("OnDragStop", function(self)
-    self:SetScript("OnUpdate", nil)
-    dragLauncher()
-end)
-launcher:SetScript("OnHide", function(self)
-    self:SetScript("OnUpdate", nil)
-end)
-launcher:SetScript("OnEnter", function(self)
-    GameTooltip:SetOwner(self, "ANCHOR_LEFT")
-    GameTooltip:SetText("Tank Tools Forever")
-    GameTooltip:AddLine("ЛКМ — настройки", 1, 1, 1)
-    GameTooltip:AddLine("Зажми ПКМ, чтобы переместить кнопку", 1, 1, 1)
-    GameTooltip:Show()
-end)
-launcher:SetScript("OnLeave", function()
-    GameTooltip:Hide()
-end)
+TankAlertsForeverTogglePanel = togglePanel
+TankToolsForeverRefreshMacro = refreshMacro
 
 local events = CreateFrame("Frame", "TankAlertsForeverEvents")
 events:RegisterEvent("ADDON_LOADED")
@@ -291,12 +229,9 @@ events:RegisterEvent("ADDON_ACTION_FORBIDDEN")
 events:RegisterUnitEvent("UNIT_SPELLCAST_SUCCEEDED", "player")
 events:RegisterUnitEvent("UNIT_SPELLCAST_INTERRUPTED", "target", "focus")
 events:RegisterUnitEvent("UNIT_SPELLCAST_CHANNEL_STOP", "target", "focus")
-events:SetScript("OnEvent", function(self, event, unit, _, spellID, interruptedBy)
+events:SetScript("OnEvent", function(self, event, unit, castOrFunction, spellID, interruptedBy)
     if event == "ADDON_ACTION_BLOCKED" or event == "ADDON_ACTION_FORBIDDEN" then
-        if unit == "TankAlertsForever" then
-            blockedByClient = true
-            testStatus:SetText("Игра запретила автоматическую отправку. См. README.")
-        end
+        C.Block(unit, castOrFunction)
         return
     end
     if event == "ADDON_LOADED" then
@@ -304,33 +239,35 @@ events:SetScript("OnEvent", function(self, event, unit, _, spellID, interruptedB
             if type(TankAlertsForeverDB) ~= "table" then
                 TankAlertsForeverDB = {}
             end
-            local angle = TankAlertsForeverDB.launcherAngle
-            if type(angle) == "number" and math.abs(angle) <= math.pi then
-                positionLauncher(angle)
-            end
             self:UnregisterEvent("ADDON_LOADED")
         end
         return
     end
 
     local settings = TankAlertsForeverDB
+    if settings and settings.paused then return end
     if not settings or not issecretvalue or issecretvalue(unit) then
         return
     end
     if event == "UNIT_SPELLCAST_SUCCEEDED" and unit == "player" then
         if issecretvalue(spellID) then
+            C.Record(C.New("ABILITY"), "HIDDEN_ID")
             return
+        end
+        if (spells[spellID] and settings.defensives == false)
+            or (kicks[spellID] and (settings.interrupts == false or not settings.abilityUsed)) then
+            C.Record(C.New("ABILITY", spellID), "FILTERED")
         end
         local kick = kicks[spellID]
         if kick then
             if settings.interrupts ~= false and settings.abilityUsed then
-                showAlert("Применено: " .. kick, "Применил: " .. kick)
+                showAlert(L("Применено: ") .. kick, L("Применил: ") .. kick, false, spellID)
             end
         end
         if settings.defensives ~= false and not issecretvalue(spellID) then
             local name = spells[spellID]
             if name then
-                showAlert(name .. " — применено", "Применил: " .. name)
+                showAlert(name .. L(" — применено"), L("Применил: ") .. name, true, spellID)
             end
         end
     elseif (event == "UNIT_SPELLCAST_INTERRUPTED" or event == "UNIT_SPELLCAST_CHANNEL_STOP")
@@ -344,8 +281,10 @@ events:SetScript("OnEvent", function(self, event, unit, _, spellID, interruptedB
         local playerGUID = UnitGUID("player")
         if not issecretvalue(playerGUID) and interruptedBy == playerGUID then
             if settings.interrupts ~= false and not settings.abilityUsed then
-                showAlert("Каст прерван", "Прервал каст!")
+                showAlert(L("Каст прерван"), L("Прервал каст!"))
             end
         end
     end
+end)
+
 end)
