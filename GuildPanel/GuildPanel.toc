@@ -4,11 +4,12 @@
 ## IconTexture: Interface\AddOns\GuildPanel\HeadHunters.tga
 ## Author: Трупак Недобитый
 ## Notes-ruRU: Панель гильдии Head Hunters. Создатель в игре: Трупак Недобитый.
-## Version: 0.4.2
+## Version: 0.5.0
 ## SavedVariables: GuildPanelSettings
-## SavedVariablesPerCharacter: GuildPanelAlertArchive
+## SavedVariablesPerCharacter: GuildPanelAlertArchive, GuildPanelMemberCards
 Model.lua
 Client.lua
+Members.lua
 UI.lua
 Chat.lua
 Core.lua

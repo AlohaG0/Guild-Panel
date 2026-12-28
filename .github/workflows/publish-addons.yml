@@ -3,8 +3,7 @@ on:
   push:
     branches: [main]
     paths:
-      - 'scripts/GuildPanel-0.4.2.zip.base64'
-      - 'scripts/publish_releases.py'
+      - 'releases/GuildPanel-*.md'
   workflow_dispatch:
 permissions:
   contents: write
@@ -26,5 +25,5 @@ jobs:
           git remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
           git fetch --depth=1 origin "${GITHUB_SHA}"
           git checkout --detach FETCH_HEAD
-      - name: Publish Guild Panel 0.4.2
-        run: python3 scripts/publish_releases.py
+      - name: Build, verify and publish Guild Panel
+        run: python3 scripts/publish_releases.py --publish

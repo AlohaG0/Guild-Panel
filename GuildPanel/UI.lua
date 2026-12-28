@@ -1,4 +1,4 @@
-local M,A=GuildPanelModel,GuildPanelClient
+local M,A,P=GuildPanelModel,GuildPanelClient,GuildPanelMembers
 local U={tab='overview',query='',online=false,sort='name',descending=false,page=1,fonts={},surfaces={},buttons={}}
 GuildPanelUI=U
 local stockLauncherIcon=M.Logos[1][3]
@@ -94,7 +94,14 @@ local function paintForeverButton(b,active)
   b.bg:SetColorTexture(0.25,0.052,0.038,1)
  end
 end
+local function playAnnouncement()
+ if U.settings.muteAnnouncements then return false end
+ local play=C_Sound and C_Sound.PlaySound or PlaySound
+ local sound=SOUNDKIT and SOUNDKIT.RAID_WARNING or 8959
+ if play then return play(sound) end
+end
 function U.ShowAnnouncement(message,sender)
+ if U.settings.hideAnnouncements then return playAnnouncement() end
  if not U.announcement then
   local popup=CreateFrame('Frame',nil,UIParent,'BackdropTemplate')
   popup:SetSize(420,170)
@@ -119,9 +126,7 @@ function U.ShowAnnouncement(message,sender)
  U.announcementSender:SetText(M.Plain(sender or 'Guild Panel'))
  U.announcementText:SetText(M.Plain(message))
  U.announcement:Show()
- local play=C_Sound and C_Sound.PlaySound or PlaySound
- local sound=SOUNDKIT and SOUNDKIT.RAID_WARNING or 8959
- if play then return play(sound) end
+ return playAnnouncement()
 end
 local function edit(parent,x,y,width,placeholder,onChange)
  local e=CreateFrame('EditBox',nil,parent,'InputBoxTemplate');e:SetSize(width,30);e:SetPoint('TOPLEFT',x,y)
@@ -135,19 +140,39 @@ end
 function U.CopyText(value)
  if (issecretvalue and issecretvalue(value)) or type(value)~='string' or value=='' then return false end
  if not U.copyWindow then
-  local f=CreateFrame('Frame',nil,UIParent,'BackdropTemplate');U.copyWindow=f
+  local f=CreateFrame('Frame',nil,U.window,'BackdropTemplate');U.copyWindow=f
   f:SetSize(660,330);f:SetPoint('CENTER');f:SetFrameStrata('TOOLTIP');f:EnableMouse(true)
   local bg=f:CreateTexture(nil,'BACKGROUND');bg:SetAllPoints();bg:SetColorTexture(0.035,0.025,0.03,1)
   text(f,'Скопировать ссылки / текст',18,-16,18,620)
   text(f,'Выделите нужную ссылку или весь текст и нажмите Ctrl+C.',18,-46,13,620)
-  local box=edit(f,18,-78,624,'Ctrl+C — скопировать выделенное')
-  box:SetMultiLine(true);box:SetHeight(190);box:SetMaxLetters(16000);U.copyInput=box
+  local scroll=CreateFrame('ScrollFrame',nil,f);U.copyScroll=scroll
+  scroll:SetSize(624,190);scroll:SetPoint('TOPLEFT',18,-78);scroll:EnableMouseWheel(true)
+  local panel=scroll:CreateTexture(nil,'BACKGROUND');panel:SetAllPoints();panel:SetColorTexture(0.08,0.06,0.065,1)
+  local box=CreateFrame('EditBox',nil,scroll)
+  box:SetSize(624,190);box:SetMultiLine(true);box:SetAutoFocus(false)
+  box:SetFontObject(GameFontHighlight);box:SetTextInsets(10,10,8,8);box:SetMaxLetters(16000)
+  scroll:SetScrollChild(box);U.copyInput=box
+  local measure=f:CreateFontString(nil,'ARTWORK','GameFontHighlight');measure:SetWidth(604);measure:SetWordWrap(true);measure:Hide()
+  local function move(value)
+   scroll:SetVerticalScroll(math.max(0,math.min(scroll:GetVerticalScrollRange(),value)))
+  end
+  box:SetScript('OnTextChanged',function(self)
+   measure:SetText(M.Plain(self:GetText())..'\n ')
+   self:SetHeight(math.max(190,measure:GetStringHeight()+16))
+  end)
+  scroll:SetScript('OnMouseWheel',function(_,delta) move(scroll:GetVerticalScroll()-delta*36) end)
+  box:SetScript('OnCursorChanged',function(_,_,y,_,height)
+   local top=math.abs(y);local offset=scroll:GetVerticalScroll()
+   if top<offset then move(top)
+   elseif top+height>offset+190 then move(top+height-190) end
+  end)
   box:SetScript('OnEscapePressed',function() f:Hide() end)
   button(f,'Выделить всё',18,-285,190,function() box:SetFocus();box:HighlightText() end)
   button(f,'Закрыть',452,-285,190,function() f:Hide() end)
   f:SetScript('OnHide',function() box:ClearFocus();box:SetText('') end)
  end
  U.copyWindow:Show();U.copyInput:SetText(value);U.copyInput:SetFocus();U.copyInput:HighlightText()
+ U.copyScroll:SetVerticalScroll(0)
  U.Paint()
  return true
 end
@@ -187,16 +212,23 @@ function U.Paint()
     b.label:SetWidth(b:GetWidth()-24)
     b.label:SetJustifyH('LEFT');b.label:SetJustifyV('TOP')
    end
+   if b.compactHeader then
+    b.label:ClearAllPoints();b.label:SetPoint('TOPLEFT',6,-8);b.label:SetWidth(b:GetWidth()-10)
+   end
    b.bg:SetColorTexture(p.accent[1],p.accent[2],p.accent[3],active and 0.27 or 0.09)
   end
  end
  local font=STANDARD_TEXT_FONT or 'Fonts\\FRIZQT__.TTF'
- for _,f in ipairs(U.fonts) do f:SetFont(font,f.baseSize+s.font-14,'');f:SetTextColor(A.Color(f.classToken)) end
+ for _,f in ipairs(U.fonts) do
+  local size=f.baseSize+s.font-14
+  f:SetFont(font,math.min(size,f.maxSize or size),'');f:SetTextColor(A.Color(f.classToken))
+ end
  if stockTheme then
   for _,b in ipairs(U.buttons) do
    if not b.listRow and b~=U.launcher then b.label:SetTextColor(unpack(p.accent)) end
   end
  end
+ if U.memberCard then U.memberCard.band:SetColorTexture(p.accent[1],p.accent[2],p.accent[3],1) end
  U.guildName:SetTextColor(unpack(p.accent));U.section:SetTextColor(unpack(p.accent))
  U.motdTitle:SetTextColor(unpack(p.accent))
  U.motdAccent:SetColorTexture(p.accent[1],p.accent[2],p.accent[3],0.9)
@@ -317,40 +349,78 @@ local function rosterPageSize(height)
  return math.max(1,math.min(maxRosterRows,size)),gap
 end
 local function roster(page)
- U.rosterHint=heading(page,'Найдите своих','Поиск по имени, классу, званию и зоне')
- U.search=edit(page,6,-78,280,'Введите имя, класс, звание или зону',function(q) U.query=q;U.page=1;U.Refresh() end)
- U.classPicker=picker(page,'Все классы',300,-78,220,function() return M.ClassOptions(A.rows) end,function(key)
+ U.rosterHint=heading(page,'Участники гильдии','')
+ U.rosterHint.maxSize=16
+ U.cardsToggle=button(page,'',526,0,224,function()
+  U.settings.hideMemberCards=not U.settings.hideMemberCards
+  U.professionFilter=nil;U.page=1;U.selected=nil
+  if U.sort=='profession' then U.sort='name';U.descending=false end
+  U.memberCard.close()
+  if U.openPicker then U.openPicker:Hide() end
+  U.search:SetText('');U.query='';U.RefreshRoster();U.Paint()
+ end)
+ U.search=edit(page,6,-78,181,'Поиск по списку участников',function(q)
+  U.query=q;U.page=1;U.RefreshRoster()
+ end)
+ U.searchHint=text(U.search,'Поиск...',6,-7,13,156)
+ U.searchHint:SetWordWrap(false)
+ U.professionFilter=nil
+ U.classPicker=picker(page,'Все классы',205,-78,156,function() return M.ClassOptions(A.rows) end,function(key)
   U.classFilter=key~='all' and key or nil;U.page=1;U.selected=nil;U.RefreshRoster()
  end)
- U.onlineButton=button(page,'Только онлайн: нет',535,-78,210,function() U.online=not U.online;U.page=1;U.Refresh() end)
+ U.professionPicker=picker(page,'Все профессии',370,-78,215,function() return P.options end,function(key)
+  U.professionFilter=key~='all' and key or nil;U.page=1;U.selected=nil;U.RefreshRoster()
+ end)
+ U.onlineButton=button(page,'',594,-78,156,function() U.online=not U.online;U.page=1;U.RefreshRoster() end)
+ U.cardsToggle.label.maxSize=16
+ U.professionPicker.label.maxSize=15;U.onlineButton.label.maxSize=15
  U.columns={}
- local cols={{'Имя','name',0,200},{'Класс','className',206,96},{'Ур.','level',308,45},{'Звание','rank',359,112},{'Зона','zone',477,124},{'Примечание','note',607,143}}
+ local cols={{'Имя','name',0,158},{'Класс','className',162,87},{'Ур.','level',253,48},
+  {'Звание','rank',305,90},{'Зона','zone',399,98},{'Профессии','profession',501,136},{'Заметка','note',641,109}}
  for _,c in ipairs(cols) do
   local key=c[2]
-  local b=button(page,c[1],c[3],-126,c[4],function() if U.sort==key then U.descending=not U.descending else U.sort=key;U.descending=false end;U.Refresh() end)
+  local b=button(page,c[1],c[3],-126,c[4],function()
+   if U.sort==key then U.descending=not U.descending else U.sort=key;U.descending=false end
+   U.page=1;U.RefreshRoster();U.Paint()
+  end)
+  b.key=key;b.caption=c[1];b.label:SetWordWrap(false)
+  b.label:ClearAllPoints();b.label:SetPoint('TOPLEFT',6,-8);b.label:SetWidth(c[4]-10)
+  b.compactHeader=true;b.label.maxSize=15
+  b.marker=b:CreateTexture(nil,'OVERLAY')
+  b.marker:SetHeight(2);b.marker:SetPoint('BOTTOMLEFT');b.marker:SetPoint('BOTTOMRIGHT')
+  b.marker:SetColorTexture(1,0.67,0.31,1)
   U.columns[#U.columns+1]=b
  end
  U.rowButtons={}
  for i=1,maxRosterRows do
   local b=button(page,'',0,-rosterRowTop-(i-1)*34,750,function(self)
    if not self.member then return end
-   U.selected=self.member.name;U.Refresh()
+   local member=self.member
+   U.selected=member.name;U.RefreshRoster()
+   if not U.settings.hideMemberCards then U.memberCard.open(member) end
   end)
   b.listRow=true;b:SetHeight(rosterRowHeight)
-  b.label:SetWidth(184)
-  b.classLabel=text(b,'',212,-8,13,86)
-  b.level=text(b,'',314,-8,13,35);b.rank=text(b,'',365,-8,13,102);b.zone=text(b,'',483,-8,13,114);b.note=text(b,'',613,-8,13,131)
-  for _,cell in ipairs({b.label,b.classLabel,b.level,b.rank,b.zone,b.note}) do cell:SetWordWrap(false) end
+  b.label:SetWidth(143)
+  b.classLabel=text(b,'',168,-8,13,81)
+  b.level=text(b,'',259,-8,13,38);b.rank=text(b,'',311,-8,13,84);b.zone=text(b,'',405,-8,13,92)
+  b.jobs=text(b,'',507,-8,12,130);b.jobs.maxSize=14;b.note=text(b,'',647,-8,13,100)
+  for _,cell in ipairs({b.label,b.classLabel,b.level,b.rank,b.zone,b.jobs,b.note}) do cell:SetWordWrap(false) end
   b:SetScript('OnEnter',function(self)
    if not self.member then return end
    GameTooltip:SetOwner(self,'ANCHOR_RIGHT');GameTooltip:SetText(M.Plain(self.member.name))
    GameTooltip:AddLine(M.Plain(self.member.className..' / '..self.member.rank),0.8,0.75,0.9,true)
-   if self.member.note and self.member.note~='' then GameTooltip:AddLine(M.Plain(self.member.note),0.9,0.9,0.9,true) end
+   if self.member.note and self.member.note~='' then GameTooltip:AddLine('Гильдия: '..M.Plain(self.member.note),0.9,0.9,0.9,true) end
+   if self.card then
+    if self.card.full~='' then GameTooltip:AddLine(M.Plain(self.card.full),1,0.76,0.37,true) end
+    if self.card.description~='' then GameTooltip:AddLine('Личное: '..M.Plain(self.card.description),0.54,0.87,0.92,true) end
+   end
+   if not U.settings.hideMemberCards then GameTooltip:AddLine('ЛКМ — открыть карточку',0.7,0.7,0.7) end
    GameTooltip:Show()
   end)
   b:SetScript('OnLeave',function() GameTooltip:Hide() end)
   U.rowButtons[i]=b
  end
+ P.Editor(U,page,text,button,surface)
  local prev=button(page,'Назад',0,0,100,function() U.page=U.page-1;U.Refresh() end)
  prev:ClearAllPoints();prev:SetPoint('BOTTOMLEFT',0,42)
  U.pageLabel=text(page,'',0,0,13,270)
@@ -648,7 +718,7 @@ local function notes(page)
  show()
 end
 local function settings(page)
- heading(page,'Оформление под настроение','Личные настройки • не меняют оформление у других участников')
+ heading(page,'Оформление и оповещения',U.writable and 'Личные настройки • не меняют оформление у других участников' or '')
  local names={{'headhunter','Head Hunters'},{'dark','Тёмная'},{'azeroth','Азерот'},{'forever','Forever / стандартная'}}
  for i,v in ipairs(names) do
   local key=v[1]
@@ -667,8 +737,8 @@ local function settings(page)
  button(page,'100%',590,-269,110,function()
   U.settings.opacity=1;U.Refresh();U.Paint()
  end)
- U.densityButton=button(page,'',0,-336,350,function() U.settings.density=U.settings.density=='compact' and 'comfortable' or 'compact';U.Refresh() end)
- U.decorButton=button(page,'',370,-336,350,function() U.settings.decor=not U.settings.decor;U.Refresh();U.Paint() end)
+ U.densityButton=button(page,'',0,-364,350,function() U.settings.density=U.settings.density=='compact' and 'comfortable' or 'compact';U.Refresh() end)
+ U.decorButton=button(page,'',370,-364,350,function() U.settings.decor=not U.settings.decor;U.Refresh();U.Paint() end)
  button(page,'Сбросить оформление',0,-403,300,function()
   local fresh=M.Settings(nil)
   for k,v in pairs(fresh) do if k~='notes' then U.settings[k]=v end end
@@ -676,9 +746,25 @@ local function settings(page)
   U.Refresh();U.Paint()
  end)
  button(page,'Вернуть значок аддона',320,-403,300,function() U.ResetLauncher() end)
- U.announcementTest=button(page,'Тест оповещения',0,-446,220,function()
+ local function toggleOption(x,key,label)
+  local control=button(page,'',x,-325,234,function()
+   U.settings[key]=not U.settings[key]
+   if U.settings.hideAnnouncements and U.announcement then U.announcement:Hide() end
+   if key=='hideLauncher' and U.launcher then U.launcher:SetShown(not U.settings.hideLauncher) end
+   U.Refresh()
+  end)
+  control.option=key;control.caption=label;control.label:SetWordWrap(false);control.label.maxSize=15
+  return control
+ end
+ U.soundToggle=toggleOption(0,'muteAnnouncements','Звук')
+ U.popupToggle=toggleOption(244,'hideAnnouncements','Окно оповещения')
+ U.launchToggle=toggleOption(488,'hideLauncher','Кнопка аддона')
+ U.announcementTest=button(page,'Тест оповещения',0,-446,300,function()
+  if U.settings.muteAnnouncements and U.settings.hideAnnouncements then
+   U.Status('Окно и звук оповещений выключены.');return
+  end
   local played=U.ShowAnnouncement('Так выглядит важное сообщение от администрации гильдии.')
-  U.Status(played and 'Тест оповещения' or 'Звук не запустился. Проверьте настройки звука WoW.')
+  U.Status(U.settings.muteAnnouncements and 'Звук выключен в настройках.' or played and 'Тест оповещения' or 'Звук не запустился. Проверьте настройки звука WoW.')
  end)
  U.logoButton=button(page,'',320,-446,300,function()
   local index=M.LogoIndex(U.settings.logo)
@@ -696,13 +782,15 @@ local function settings(page)
  end
  U.displayNameInput:SetScript('OnEnterPressed',saveName)
  button(page,'Сохранить название',320,-503,220,saveName)
- U.saveNotice=text(page,'',0,-379,12,730)
+ U.saveNotice=text(page,'',0,-39,12,730)
 end
 function U.Refresh()
  if not U.window then return end
  local name=U.settings.displayName~='' and U.settings.displayName or A.guild or 'Гильдейский дом'
  if U.lastGuild~=A.guild then
-  U.classFilter=nil;U.chatDrafts={}
+  U.classFilter=nil;U.professionFilter=nil;U.chatDrafts={}
+  if U.openPicker then U.openPicker:Hide() end
+  U.query='';U.search:SetText('');U.memberCard.close()
   U.selected=nil;U.lastGuild=A.guild;U.page=1;U.overviewPage=1;U.overviewFilter='all'
   U.chatQuery='';U.chatSearch:SetText('')
   if U.composer then U.composer:SetText('') end
@@ -728,17 +816,44 @@ function U.Refresh()
   local value=key=='font' and tostring(U.settings[key]) or math.floor(U.settings[key]*100+0.5)..'%'
   v.font:SetText(v.label..': '..value)
  end
+ for _,control in ipairs({U.soundToggle,U.popupToggle,U.launchToggle}) do
+  control.label:SetText(control.caption..(U.settings[control.option] and ': выкл.' or ': вкл.'))
+ end
  U.densityButton.label:SetText('Строки: '..(U.settings.density=='compact' and 'компактные' or 'свободные'))
  U.decorButton.label:SetText('Эмблема гильдии: '..(U.settings.decor and 'вкл.' or 'выкл.'))
  U.logoButton.label:SetText('Логотип: '..M.Logos[M.LogoIndex(U.settings.logo)][2]..'  >')
  U.saveNotice:SetText(U.writable and '' or 'Настройки более новой версии сохранены без изменений. Этот сеанс не сохраняется.')
 end
 function U.RefreshRoster()
- U.onlineButton.label:SetText('Только онлайн: '..(U.online and 'да' or 'нет'))
+ local enabled=not U.settings.hideMemberCards
+ U.memberCard.validate()
+ U.searchHint:SetShown(U.query=='')
+ U.cardsToggle.label.maxSize=16
+ U.cardsToggle.label:SetText(enabled and 'Карточки: вкл.' or 'Карточки: выкл.')
+ U.rosterHint:SetText(enabled and 'Клик по игроку — карточка. Знак + у заметки — есть личное описание.'
+  or 'Карточки скрыты. Поиск по имени, классу, званию, зоне и заметке гильдии.')
+ U.professionPicker:SetShown(enabled)
+ U.classPicker:SetWidth(enabled and 156 or 380)
+ U.classPicker.label:SetWidth(enabled and 132 or 356)
+ U.onlineButton.label:SetText(U.online and 'Только в сети' or 'Все игроки')
+ local profession='Все профессии'
+ for _,v in ipairs(P.options) do if v.key==U.professionFilter then profession=v.label end end
+ U.professionPicker.label:SetText(profession)
+ for _,c in ipairs(U.columns) do
+  c.selected=c.key==U.sort
+  c.marker:SetShown(c.selected)
+  c.label:SetText(c.caption..(c.selected and c.key=='profession' and (U.descending and ' ↓' or ' ↑') or ''))
+ end
+ U.columns[6]:SetShown(enabled)
+ local noteColumn=U.columns[7]
+ noteColumn:ClearAllPoints();noteColumn:SetPoint('TOPLEFT',enabled and 641 or 501,-126)
+ noteColumn:SetWidth(enabled and 109 or 249)
+ noteColumn.label:SetWidth(enabled and 99 or 239)
  local classLabel=U.classFilter or 'Все классы'
  for _,option in ipairs(M.ClassOptions(A.rows)) do if option.key==U.classFilter then classLabel=option.label end end
  U.classPicker.label:SetText(M.Plain(classLabel))
- local filtered=M.Filter(A.rows,U.query,U.online,U.sort,U.descending,U.classFilter)
+ local cards=enabled and P.Index(A.guild,A.rows) or {}
+ local filtered=M.Filter(A.rows,U.query,U.online,U.sort,U.descending,U.classFilter,cards,U.professionFilter)
  local size,gap=rosterPageSize(U.pages.roster:GetHeight())
  if U.rosterPageSize and U.rosterPageSize~=size then
   U.page=math.floor((U.page-1)*U.rosterPageSize/size)+1
@@ -747,16 +862,21 @@ function U.RefreshRoster()
  local rows,total,index=M.Page(filtered,U.page,size);U.page=index
  U.pageLabel:SetText(index..' / '..total..'   •   найдено: '..#filtered)
  local selected
- for _,r in ipairs(A.rows) do if r.name==U.selected then selected=r end end
+ for _,r in ipairs(rows) do if r.name==U.selected then selected=r end end
  if selected then
   U.detail:SetText(M.Plain(selected.name..' / '..selected.className..' / '..selected.rank)..'\n'..M.Plain(selected.note or ''))
  else U.selected=nil end
  for i,b in ipairs(U.rowButtons) do
-  local r=rows[i];b.member=r;b:ClearAllPoints();b:SetPoint('TOPLEFT',0,-rosterRowTop-(i-1)*gap)
+  local r=rows[i];b.member=r;b.card=cards[r];b:ClearAllPoints();b:SetPoint('TOPLEFT',0,-rosterRowTop-(i-1)*gap)
   if r then
    b:Show();b.label:SetText((r.online and '|cff74d6a5•|r ' or '|cff888888•|r ')..M.Plain(r.name))
    b.level:SetText(r.level);b.rank:SetText(M.Plain(r.rank));b.zone:SetText(r.online and M.Plain(r.zone) or 'Не в сети')
-   b.note:SetText(M.Plain(r.note or ''))
+   b.jobs:SetShown(enabled)
+   b.jobs:SetText(b.card and b.card.summary~='' and b.card.summary or '—')
+   b.note:ClearAllPoints();b.note:SetPoint('TOPLEFT',enabled and 647 or 507,-8)
+   b.note:SetWidth(enabled and 100 or 240)
+   local mark=b.card and b.card.description~='' and '|cff86dfed+ |r' or ''
+   b.note:SetText(mark..M.Plain(r.note or ''))
    b.classLabel:SetText(M.Plain(r.className or ''))
    b.label.classToken=r.class;b.classLabel.classToken=r.class
    b.label:SetTextColor(A.Color(r.class));b.classLabel:SetTextColor(A.Color(r.class))
@@ -815,7 +935,7 @@ function U.Create(settingsValue,writable)
   b.tab=key
   if key=='about' then b:ClearAllPoints();b:SetPoint('BOTTOMLEFT',10,14) end
  end
- local sideNote=text(side,'0.3 / FOREVER\nНастройки только у вас',0,0,11,160)
+ local sideNote=text(side,'0.5.0 / FOREVER\nНастройки только у вас',0,0,11,160)
  sideNote:ClearAllPoints();sideNote:SetPoint('BOTTOMLEFT',15,60)
  local drag=CreateFrame('Frame',nil,f);drag:SetPoint('TOPLEFT',210,-6);drag:SetPoint('TOPRIGHT',-60,-6);drag:SetHeight(80)
  drag:EnableMouse(true);drag:RegisterForDrag('LeftButton')
@@ -866,7 +986,7 @@ function U.Create(settingsValue,writable)
    A.Refresh();f:Show();U.ShowTab('settings')
   else U.Toggle() end
  end)
- U.launcher=launcher;launcher:SetHeight(44);launcher:ClearAllPoints()
+ U.launcher=launcher;launcher:SetShown(not settingsValue.hideLauncher);launcher:SetHeight(44);launcher:ClearAllPoints()
  launcher:SetFrameStrata('HIGH');launcher:SetFrameLevel(100);launcher:SetMovable(true);launcher:SetClampedToScreen(true)
  launcher.icon=launcher:CreateTexture(nil,'ARTWORK');launcher.icon:SetPoint('CENTER')
  U.unreadBadge=CreateFrame('Frame',nil,launcher)
@@ -894,9 +1014,9 @@ function U.Create(settingsValue,writable)
  U.ShowTab('overview');f:Hide()
 end
 function U.ResetLauncher()
- U.settings.launcherX=nil;U.settings.launcherY=nil
+ U.settings.launcherX=nil;U.settings.launcherY=nil;U.settings.hideLauncher=false
  U.launcher:ClearAllPoints();U.launcher:SetPoint('TOPRIGHT',UIParent,'TOPRIGHT',-240,-170)
- U.launcher:Show();U.Paint()
+ U.launcher:Show();U.launchToggle.label:SetText("Кнопка аддона: вкл.");U.Paint()
 end
 function U.Toggle()
  if not U.window then return end

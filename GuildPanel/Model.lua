@@ -59,13 +59,17 @@ function M.Settings(saved)
  end
  return result,true
 end
+-- Lua's locale-aware lower() can corrupt individual bytes of UTF-8.
+-- Match ASCII capitals and the two-byte Russian capitals in two passes.
+local lowercase={}
+for code=65,90 do lowercase[string.char(code)]=string.char(code+32) end
+for code=144,175 do
+ local second=code+32
+ lowercase[string.char(208,code)]=second<192 and string.char(208,second) or string.char(209,second-64)
+end
+lowercase['Ё']='ё'
 function M.Fold(s)
- -- Windows' C locale can lowercase individual UTF-8 bytes into invalid UTF-8.
- s=tostring(s or ''):gsub('[A-Z]',function(c) return string.char(c:byte()+32) end)
- local upper={'А','Б','В','Г','Д','Е','Ё','Ж','З','И','Й','К','Л','М','Н','О','П','Р','С','Т','У','Ф','Х','Ц','Ч','Ш','Щ','Ъ','Ы','Ь','Э','Ю','Я'}
- local lower={'а','б','в','г','д','е','ё','ж','з','и','й','к','л','м','н','о','п','р','с','т','у','ф','х','ц','ч','ш','щ','ъ','ы','ь','э','ю','я'}
- for i,v in ipairs(upper) do s=s:gsub(v,lower[i]) end
- return s
+ return (tostring(s or ''):gsub('[A-Z]',lowercase):gsub('\208[\129\144-\175]',lowercase))
 end
 -- Parentheses discard gsub's replacement count before native widget calls.
 function M.Plain(s) return (tostring(s or ''):gsub('|','||')) end
@@ -150,16 +154,28 @@ function M.ClassOptions(rows)
  end)
  return out
 end
-function M.Filter(rows, query, online, key, descending, class)
- local out={};query=M.Fold(query);key=key or 'name'
+function M.Filter(rows, query, online, key, descending, class, cards, profession)
+ local out,values={},{}
+ query=M.Fold(query);key=key or 'name'
  for _,r in ipairs(rows) do
-  local text=M.Fold(table.concat({r.name or '',r.className or r.class or '',r.rank or '',r.zone or '',r.note or ''},' '))
-  if (not class or class=='all' or r.class==class) and (not online or r.online) and text:find(query,1,true) then out[#out+1]=r end
+  local card=cards and cards[r]
+  local jobs=card and card.full or ''
+  local matches=not profession or profession=='all' or (profession=='none' and jobs=='')
+   or (card and card.jobs[profession]==true)
+  if matches and (not class or class=='all' or r.class==class) and (not online or r.online) then
+   local present=query=='' or M.Fold(table.concat({r.name or '',r.className or r.class or '',
+    r.rank or '',r.zone or '',r.note or '',jobs,card and card.description or ''},' ')):find(query,1,true)
+   if present then
+    local value=key=='profession' and jobs or r[key]
+    values[r]=key=='level' and (tonumber(value) or 0) or M.Fold(value)
+    out[#out+1]=r
+   end
+  end
  end
  table.sort(out,function(a,b)
-  local av,bv=a[key] or '',b[key] or ''
-  if key~='level' then av,bv=M.Fold(av),M.Fold(bv) end
+  local av,bv=values[a],values[b]
   if av==bv then return (a.name or '')<(b.name or '') end
+  if key=='profession' and (av=='' or bv=='') then return bv=='' end
   if descending then return av>bv end
   return av<bv
  end)

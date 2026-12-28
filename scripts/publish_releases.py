@@ -1,70 +1,93 @@
-"""Publish the Guild Panel package and its native texture."""
-import base64
+"""Build Guild Panel from the release commit. Publishing requires GitHub Actions."""
 import hashlib
-import io
 import json
 import os
 from pathlib import Path
 import subprocess
-import urllib.request
+import sys
 import zipfile
-import time
 
-repo = os.environ['GITHUB_REPOSITORY']
-assert repo == 'AlohaG0/Guild-Panel'
-source = os.environ['GITHUB_SHA']
-tag = 'v0.4.2'
-filename = 'GuildPanel-0.4.2.zip'
-transport = 'scripts/' + filename + '.base64'
-expected = '94e0ca22b4284db687d91c6e4bae09b5145527c9e2e05c4ad82a521bc55a5721'
-names = ['GuildPanel/' + n for n in ['GuildPanel.toc', 'Model.lua', 'Client.lua', 'UI.lua', 'Chat.lua', 'Core.lua', 'README.md', 'HeadHunters.tga']]
+REPO = "AlohaG0/Guild-Panel"
+VERSION = "0.5.0"
+TAG = "v" + VERSION
+NAME = "GuildPanel-" + VERSION
+NOTES = Path("releases") / (NAME + ".md")
+FILES = ("GuildPanel.toc", "Model.lua", "Client.lua", "Members.lua", "UI.lua",
+         "Chat.lua", "Core.lua", "README.md", "HeadHunters.tga")
 
-def api(path, data=None, method=None):
-    if data is None:
-        path += ('&' if '?' in path else '?') + 'nocache=' + str(time.time_ns())
-    body = None if data is None else json.dumps(data).encode()
-    request = urllib.request.Request('https://api.github.com/repos/' + repo + '/' + path,
-        data=body, method=method, headers={'Authorization':'Bearer ' + os.environ['GH_TOKEN'],
-        'Accept':'application/vnd.github+json', 'Content-Type':'application/json'})
-    with urllib.request.urlopen(request) as response:
-        return json.load(response)
 
-if not Path(transport).exists():
-    print('No pending package')
-    raise SystemExit(0)
-data = base64.b64decode(Path(transport).read_text(encoding='ascii'), validate=True)
-assert hashlib.sha256(data).hexdigest() == expected
-with zipfile.ZipFile(io.BytesIO(data)) as archive:
-    assert archive.namelist() == names and archive.testzip() is None
-    for name in names:
-        if name.endswith('.tga'):
-            texture = archive.read(name)
-        else:
-            assert Path(name).read_bytes().replace(b'\r\n', b'\n') == archive.read(name).replace(b'\r\n', b'\n'), name
-assert Path('GuildPanel/HeadHunters.tga').read_bytes() == texture
-target = source
+def build():
+    paths = [Path("GuildPanel") / name for name in FILES]
+    sources = {}
+    for path in paths:
+        data = path.read_bytes()
+        if path.suffix != ".tga":
+            data = data.replace(b"\r\n", b"\n")
+        sources[path.as_posix()] = data
+    toc = sources["GuildPanel/GuildPanel.toc"].decode("utf-8").splitlines()
+    if ("## Version: " + VERSION not in toc or
+            [line for line in toc if line.endswith(".lua")] != list(FILES[1:7])):
+        raise ValueError("Check the package version and Lua load order")
+    artifact = Path("dist") / (NAME + ".zip")
+    artifact.parent.mkdir(exist_ok=True)
+    with zipfile.ZipFile(artifact, "w") as archive:
+        for name, data in sources.items():
+            info = zipfile.ZipInfo(name, (2026, 12, 19, 0, 0, 0))
+            info.create_system = 3
+            info.external_attr = 0o100644 << 16
+            archive.writestr(info, data, compress_type=zipfile.ZIP_DEFLATED)
+    with zipfile.ZipFile(artifact) as archive:
+        if archive.namelist() != list(sources) or archive.testzip() is not None:
+            raise ValueError("Invalid archive manifest or CRC")
+        for name, data in sources.items():
+            if archive.read(name) != data:
+                raise ValueError(name)
+    digest = "sha256:" + hashlib.sha256(artifact.read_bytes()).hexdigest()
+    print(artifact, digest, flush=True)
+    return artifact, digest
+
 
 def gh(*args):
-    result = subprocess.run(['gh', *args], capture_output=True, text=True)
-    if result.returncode:
-        raise SystemExit('GitHub CLI failed: ' + result.stderr.replace(os.environ['GH_TOKEN'], '***')[:700])
-    return result.stdout
+    return subprocess.check_output(["gh", *args, "--repo", REPO], text=True)
 
-artifact = Path('dist') / filename
-artifact.parent.mkdir(exist_ok=True)
-artifact.write_bytes(data)
-releases = api('releases?per_page=100')
-release = next((r for r in releases if r['tag_name'] == tag), None)
-if release is None:
-    gh('release','create',tag,'--repo',repo,'--draft','--target',target,
-        '--title','Guild Panel 0.4.2 - Head Hunters','--notes-file','releases/GuildPanel-0.4.2.md')
-    release = next(r for r in api('releases?per_page=100') if r['tag_name'] == tag)
-asset = next((a for a in release['assets'] if a['name'] == filename),None)
-if asset is None:
-    gh('release','upload',tag,str(artifact),'--repo',repo)
-verified = api('releases/' + str(release['id']))
-asset = next(a for a in verified['assets'] if a['name'] == filename)
-assert asset['state'] == 'uploaded' and asset['digest'] == 'sha256:' + expected
-gh('release','edit',tag,'--repo',repo,'--draft=false','--latest=true')
-print('Published ' + verified['html_url'])
-print('Verified sha256:' + expected)
+
+def publish(artifact, digest):
+    if (os.environ.get("GITHUB_REPOSITORY") != REPO or
+            os.environ.get("GITHUB_REF") != "refs/heads/main" or
+            os.environ.get("GITHUB_ACTIONS") != "true"):
+        raise SystemExit("Publish from the main branch workflow only")
+    source = os.environ["GITHUB_SHA"]
+    if subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip() != source:
+        raise SystemExit("Unexpected checkout")
+    title = "Guild Panel 0.5.0 — Head Hunters"
+    def lookup():
+        response = subprocess.check_output(
+            ["gh", "api", f"repos/{REPO}/releases?per_page=100"], text=True)
+        return next((item for item in json.loads(response) if item["tag_name"] == TAG), None)
+
+    release = lookup()
+    if release is None:
+        gh("release", "create", TAG, "--draft", "--target", source, "--title", title,
+           "--notes-file", str(NOTES))
+    elif not release["draft"]:
+        print(TAG, "is already public. No changes made.")
+        return
+
+    draft = lookup()
+    if (not draft or not draft["draft"] or draft["target_commitish"] != source or
+            draft["body"].replace("\r\n", "\n").strip() != NOTES.read_text(encoding="utf-8").strip()):
+        raise SystemExit("Unexpected draft, leaving it untouched")
+    if not draft["assets"]:
+        gh("release", "upload", TAG, str(artifact))
+    assets = lookup()["assets"]
+    if (len(assets) != 1 or assets[0]["name"] != artifact.name or
+            assets[0]["state"] != "uploaded" or assets[0]["digest"] != digest):
+        raise SystemExit("Release asset verification failed")
+    gh("release", "edit", TAG, "--draft=false", "--latest=true")
+    print("Published", draft["html_url"], digest)
+
+
+if __name__ == "__main__":
+    package = build()
+    if sys.argv[1:] == ["--publish"]:
+        publish(*package)
