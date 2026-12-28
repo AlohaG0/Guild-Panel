@@ -76,7 +76,7 @@ function U.UpdateUnread()
  local unread=U.unread or 0
  local suffix=unread>0 and ' ('..unread..')' or ''
  if U.unreadBadge then
-  if unread>0 then
+  if unread>0 and not U.settings.hiddenTabs.chat then
    U.unreadBadgeText:SetText(unread>99 and '99+' or tostring(unread))
    U.unreadBadge:Show()
   else

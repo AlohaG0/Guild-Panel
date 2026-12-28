@@ -3,7 +3,7 @@ local U={tab='overview',query='',online=false,sort='name',descending=false,page=
 GuildPanelUI=U
 local stockLauncherIcon=M.Logos[1][3]
 local palettes={
- headhunter={bg={0.035,0.019,0.022},panel={0.075,0.037,0.042},accent={0.86,0.12,0.16},muted={0.74,0.65,0.62}},
+ headhunter={bg={0.035,0.031,0.034},panel={0.088,0.075,0.079},accent={0.98,0.76,0.45},muted={0.78,0.70,0.63}},
  dark={bg={0.035,0.045,0.065},panel={0.065,0.08,0.11},accent={0.32,0.77,0.87},muted={0.60,0.67,0.74}},
  azeroth={bg={0.075,0.06,0.04},panel={0.13,0.105,0.065},accent={0.91,0.72,0.34},muted={0.72,0.67,0.56}},
  forever={bg={0.045,0.04,0.035},panel={0.055,0.075,0.10},accent={1,0.82,0.23},muted={0.73,0.69,0.54}},
@@ -16,8 +16,14 @@ local function text(parent,value,x,y,size,width)
  U.fonts[#U.fonts+1]=f
  return f
 end
-local function surface(parent)
- local t=parent:CreateTexture(nil,'BACKGROUND');t:SetAllPoints();U.surfaces[#U.surfaces+1]=t;return t
+local function surface(parent,framed)
+ local t=parent:CreateTexture(nil,'BACKGROUND');t:SetAllPoints();U.surfaces[#U.surfaces+1]=t
+ if framed then
+  local iron=parent:CreateTexture(nil,'BACKGROUND',nil,1);iron:SetAllPoints()
+  iron:SetTexture('Interface\\AddOns\\GuildPanel\\BloodIron.tga');iron:SetAlpha(0.43)
+  U.innerFrames[#U.innerFrames+1]=iron
+ end
+ return t
 end
 local function button(parent,label,x,y,w,callback)
  local b=CreateFrame('Button',nil,parent);b:SetSize(w,32);b:SetPoint('TOPLEFT',x,y)
@@ -25,7 +31,8 @@ local function button(parent,label,x,y,w,callback)
  b.label=text(b,label,12,-8,13,w-24)
  b:SetScript('OnClick',callback)
  b:SetScript('OnEnter',function(self)
-  if U.settings.theme=='forever' then self.bg:SetAlpha(0.8)
+  if U.settings.theme=='headhunter' then self.bg:SetColorTexture(0.46,0.092,0.083,0.84)
+  elseif U.settings.theme=='forever' then self.bg:SetAlpha(0.8)
   else self.bg:SetColorTexture(0.4,0.3,0.6,0.65) end
  end)
  b:SetScript('OnLeave',function() U.Paint() end)
@@ -71,6 +78,80 @@ local function picker(parent,label,x,y,width,options,choose)
  menu:Hide()
  return control
 end
+local function hunterFrame(f)
+ -- Slice the metal rim separately so the blood ends above the page at any size.
+ local function slice(top,bottom,y,h)
+  local t=f:CreateTexture(nil,'BACKGROUND',nil,1)
+  t:SetTexture('Interface\\AddOns\\GuildPanel\\BloodIron.tga')
+  t:SetTexCoord(0,1,top/1024,bottom/1024)
+  if y then
+   t:SetPoint('TOPLEFT',0,-y);t:SetPoint('TOPRIGHT',0,-y);t:SetHeight(h)
+  elseif h then
+   t:SetPoint('BOTTOMLEFT');t:SetPoint('BOTTOMRIGHT');t:SetHeight(h)
+  else
+   t:SetPoint('TOPLEFT',0,-108);t:SetPoint('BOTTOMRIGHT',0,132)
+  end
+  return t
+ end
+ U.iron={slice(0,75,0,50),slice(75,260,50,58),slice(260,822),slice(822,1024,nil,132)}
+ U.trim={}
+ local function rule(x,y,w,h,r,g,b,a)
+  local t=f:CreateTexture(nil,'BORDER');t:SetColorTexture(r,g,b,a)
+  t:SetPoint('TOPLEFT',x,-y)
+  if w then t:SetWidth(w) else t:SetPoint('TOPRIGHT',-26,-y) end
+  if h then t:SetHeight(h) else t:SetPoint('BOTTOMLEFT',x,44) end
+  U.trim[#U.trim+1]=t
+ end
+ rule(204,64,1,nil,0.65,0.44,0.28,0.55)
+ rule(205,64,1,nil,0,0,0,0.8)
+ rule(222,92,nil,1,0.62,0.41,0.26,0.53)
+ rule(222,91,102,2,0.78,0.13,0.12,1)
+end
+local function paintHunterButton(b,active)
+ if b==U.launcher then return end
+ if b.listRow then
+  if b.rowIndex then
+   if b.member and b.member.name==U.selected then b.bg:SetColorTexture(0.34,0.09,0.085,0.85)
+   else b.bg:SetColorTexture(0.22,0.205,0.20,b.rowIndex%2==1 and 0.36 or 0.15) end
+  end
+  return
+ end
+ if not b.metal then
+  local lip=b:CreateTexture(nil,'BORDER')
+  lip:SetPoint('TOPLEFT');lip:SetPoint('TOPRIGHT');lip:SetHeight(1)
+  local foot=b:CreateTexture(nil,'BORDER')
+  foot:SetPoint('BOTTOMLEFT');foot:SetPoint('BOTTOMRIGHT');foot:SetHeight(1)
+  foot:SetColorTexture(0,0,0,0.92)
+  b.metal={lip,foot}
+  if b.tab then
+   local line=b:CreateTexture(nil,'BORDER')
+   line:SetPoint('TOPLEFT');line:SetPoint('BOTTOMLEFT');line:SetWidth(3)
+   local diamond=b:CreateTexture(nil,'ARTWORK')
+   diamond:SetSize(6,6);diamond:SetPoint('LEFT',14,0);diamond:SetRotation(math.pi/4)
+   b.metal[3]=line;b.metal[4]=diamond
+  end
+ end
+ for _,t in ipairs(b.metal) do t:Show() end
+ b.metal[1]:SetColorTexture(0.86,0.63,0.40,active and 0.9 or 0.31)
+ if b.tab then
+  b.label:ClearAllPoints();b.label:SetPoint('LEFT',29,0);b.label:SetWidth(132)
+  b.label:SetJustifyH('LEFT');b.label:SetJustifyV('MIDDLE')
+  b.metal[3]:SetColorTexture(0.90,0.115,0.10,active and 1 or 0.14)
+  b.metal[4]:SetColorTexture(1,0.73,0.39,active and 1 or 0.55)
+ elseif not b.compactHeader then
+  b.label:ClearAllPoints();b.label:SetPoint('CENTER')
+  b.label:SetWidth(b:GetWidth()-10);b.label:SetJustifyH('CENTER');b.label:SetJustifyV('MIDDLE')
+ end
+ if active then b.bg:SetColorTexture(0.40,0.064,0.064,0.96)
+ elseif b.tab then b.bg:SetColorTexture(0.15,0.111,0.108,0.7)
+ elseif b.compactHeader then b.bg:SetColorTexture(0.20,0.125,0.11,0.97)
+ else b.bg:SetColorTexture(0.18,0.143,0.138,0.94) end
+end
+-- Reserve a fixed right gutter for the graphic; the Forever theme centers text.
+local function headerWidth(b)
+ if b.arrow then return b:GetWidth()-(U.settings.theme=='forever' and 34 or 24) end
+ return b:GetWidth()-(U.settings.theme=='forever' and 12 or 10)
+end
 local function paintForeverButton(b,active)
  if not b.foreverBorder then
   b.foreverBorder=b:CreateTexture(nil,'BACKGROUND',nil,-1)
@@ -82,7 +163,7 @@ local function paintForeverButton(b,active)
   b.bg:SetPoint('TOPLEFT',1,-1);b.bg:SetPoint('BOTTOMRIGHT',-1,1)
   b.label:ClearAllPoints()
   b.label:SetPoint('CENTER',b,'CENTER')
-  b.label:SetWidth(b:GetWidth()-12)
+  b.label:SetWidth(b.compactHeader and headerWidth(b) or b:GetWidth()-12)
   b.label:SetJustifyH('CENTER');b.label:SetJustifyV('MIDDLE')
   b.foreverBorder:Show()
  end
@@ -137,40 +218,49 @@ local function edit(parent,x,y,width,placeholder,onChange)
  e:SetScript('OnLeave',function() GameTooltip:Hide() end)
  return e
 end
-function U.CopyText(value)
+local function scrollInput(parent,x,y,width,height,limit)
+ local scroll=CreateFrame('ScrollFrame',nil,parent)
+ scroll:SetSize(width,height);scroll:SetPoint('TOPLEFT',x,y);scroll:EnableMouseWheel(true)
+ local panel=scroll:CreateTexture(nil,'BACKGROUND');panel:SetAllPoints();panel:SetColorTexture(0.08,0.06,0.065,1)
+ local box=CreateFrame('EditBox',nil,scroll)
+ box:SetSize(width,height);box:SetMultiLine(true);box:SetAutoFocus(false)
+ box:SetFontObject(GameFontHighlight);box:SetTextInsets(10,10,8,8);box:SetMaxLetters(limit)
+ scroll:SetScrollChild(box)
+ local measure=parent:CreateFontString(nil,'ARTWORK','GameFontHighlight')
+ measure:SetWidth(width-20);measure:SetWordWrap(true);measure:SetNonSpaceWrap(true);measure:Hide()
+ local function move(value)
+  scroll:SetVerticalScroll(math.max(0,math.min(scroll:GetVerticalScrollRange(),value)))
+ end
+ box:SetScript('OnTextChanged',function(self)
+  local value=self:GetText()
+  if issecretvalue and issecretvalue(value) then return end
+  measure:SetText(M.Plain(value)..'\n ')
+  self:SetHeight(math.max(height,measure:GetStringHeight()+16))
+ end)
+ scroll:SetScript('OnMouseWheel',function(_,delta) move(scroll:GetVerticalScroll()-delta*36) end)
+ box:SetScript('OnCursorChanged',function(_,_,pos,_,line)
+  local top=math.abs(pos);local offset=scroll:GetVerticalScroll()
+  if top<offset then move(top)
+  elseif top+line>offset+height then move(top+line-height) end
+ end)
+ return box,scroll
+end
+function U.CopyText(value,caption)
  if (issecretvalue and issecretvalue(value)) or type(value)~='string' or value=='' then return false end
  if not U.copyWindow then
   local f=CreateFrame('Frame',nil,U.window,'BackdropTemplate');U.copyWindow=f
   f:SetSize(660,330);f:SetPoint('CENTER');f:SetFrameStrata('TOOLTIP');f:EnableMouse(true)
   local bg=f:CreateTexture(nil,'BACKGROUND');bg:SetAllPoints();bg:SetColorTexture(0.035,0.025,0.03,1)
-  text(f,'Скопировать ссылки / текст',18,-16,18,620)
+  U.copyTitle=text(f,'',18,-16,18,620);U.copyTitle.maxSize=18
   text(f,'Выделите нужную ссылку или весь текст и нажмите Ctrl+C.',18,-46,13,620)
-  local scroll=CreateFrame('ScrollFrame',nil,f);U.copyScroll=scroll
-  scroll:SetSize(624,190);scroll:SetPoint('TOPLEFT',18,-78);scroll:EnableMouseWheel(true)
-  local panel=scroll:CreateTexture(nil,'BACKGROUND');panel:SetAllPoints();panel:SetColorTexture(0.08,0.06,0.065,1)
-  local box=CreateFrame('EditBox',nil,scroll)
-  box:SetSize(624,190);box:SetMultiLine(true);box:SetAutoFocus(false)
-  box:SetFontObject(GameFontHighlight);box:SetTextInsets(10,10,8,8);box:SetMaxLetters(16000)
-  scroll:SetScrollChild(box);U.copyInput=box
-  local measure=f:CreateFontString(nil,'ARTWORK','GameFontHighlight');measure:SetWidth(604);measure:SetWordWrap(true);measure:Hide()
-  local function move(value)
-   scroll:SetVerticalScroll(math.max(0,math.min(scroll:GetVerticalScrollRange(),value)))
-  end
-  box:SetScript('OnTextChanged',function(self)
-   measure:SetText(M.Plain(self:GetText())..'\n ')
-   self:SetHeight(math.max(190,measure:GetStringHeight()+16))
-  end)
-  scroll:SetScript('OnMouseWheel',function(_,delta) move(scroll:GetVerticalScroll()-delta*36) end)
-  box:SetScript('OnCursorChanged',function(_,_,y,_,height)
-   local top=math.abs(y);local offset=scroll:GetVerticalScroll()
-   if top<offset then move(top)
-   elseif top+height>offset+190 then move(top+height-190) end
-  end)
+  local box,scroll=scrollInput(f,18,-78,624,190,16000)
+  U.copyInput=box;U.copyScroll=scroll
   box:SetScript('OnEscapePressed',function() f:Hide() end)
   button(f,'Выделить всё',18,-285,190,function() box:SetFocus();box:HighlightText() end)
   button(f,'Закрыть',452,-285,190,function() f:Hide() end)
   f:SetScript('OnHide',function() box:ClearFocus();box:SetText('') end)
  end
+ U.copyTitle:SetText(type(caption)=='string' and caption or 'Скопировать ссылки / текст')
  U.copyWindow:Show();U.copyInput:SetText(value);U.copyInput:SetFocus();U.copyInput:HighlightText()
  U.copyScroll:SetVerticalScroll(0)
  U.Paint()
@@ -180,8 +270,11 @@ function U.Paint()
  if not U.window then return end
  local s=U.settings;local p=palettes[s.theme]
  local stockTheme=s.theme=='forever'
- for _,t in ipairs(U.bloodDrips or {}) do t:SetShown(s.theme=='headhunter' and s.decor) end
- U.background:SetColorTexture(p.bg[1],p.bg[2],p.bg[3],s.opacity)
+ local hunter=s.theme=='headhunter'
+ for _,t in ipairs(U.iron) do t:SetShown(hunter);t:SetAlpha(s.opacity) end
+ for _,t in ipairs(U.innerFrames) do t:SetShown(hunter) end
+ for _,t in ipairs(U.trim) do t:SetShown(hunter) end
+ U.background:SetColorTexture(p.bg[1],p.bg[2],p.bg[3],hunter and 0 or s.opacity)
  U.background:SetAlpha(1)
  if stockTheme then
   U.stockChrome:Show()
@@ -195,8 +288,16 @@ function U.Paint()
   if U.window.SetBackdrop then U.window:SetBackdrop(nil) end
  end
  for _,t in ipairs(U.surfaces) do t:SetColorTexture(p.panel[1],p.panel[2],p.panel[3],0.98) end
+ if hunter then U.sideSurface:SetColorTexture(0.052,0.034,0.036,0.35) end
  for _,b in ipairs(U.buttons) do
   local active=b.tab==U.tab or b.theme==s.theme or b.selected
+  if not hunter and b.metal and b.metal[1]:IsShown() then
+   for _,t in ipairs(b.metal) do t:Hide() end
+   if not b.compactHeader then
+    b.label:ClearAllPoints();b.label:SetPoint('TOPLEFT',12,-8);b.label:SetWidth(b:GetWidth()-24)
+    b.label:SetJustifyH('LEFT');b.label:SetJustifyV('TOP')
+   end
+  end
   b.bg:SetAlpha(1)
   b.bg:SetTexCoord(0,1,0,1)
   if stockTheme and b.tab then
@@ -213,17 +314,30 @@ function U.Paint()
     b.label:SetJustifyH('LEFT');b.label:SetJustifyV('TOP')
    end
    if b.compactHeader then
-    b.label:ClearAllPoints();b.label:SetPoint('TOPLEFT',6,-8);b.label:SetWidth(b:GetWidth()-10)
+    b.label:ClearAllPoints();b.label:SetPoint('TOPLEFT',6,-8);b.label:SetWidth(headerWidth(b))
    end
    b.bg:SetColorTexture(p.accent[1],p.accent[2],p.accent[3],active and 0.27 or 0.09)
+   if hunter then paintHunterButton(b,active) end
   end
  end
  local font=STANDARD_TEXT_FONT or 'Fonts\\FRIZQT__.TTF'
  for _,f in ipairs(U.fonts) do
   local size=f.baseSize+s.font-14
   f:SetFont(font,math.min(size,f.maxSize or size),'');f:SetTextColor(A.Color(f.classToken))
+  if hunter and f.baseSize>=18 then f:SetTextColor(0.99,0.87,0.67) end
  end
- if stockTheme then
+ if hunter then
+  for _,b in ipairs(U.buttons) do
+   if b.metal then
+    if b.compactHeader or b.tab==U.tab or b.selected or b.theme==s.theme then b.label:SetTextColor(1,0.82,0.56)
+    else b.label:SetTextColor(0.94,0.86,0.75) end
+   end
+  end
+  U.brand:SetTextColor(0.98,0.76,0.45)
+  U.tagline:SetTextColor(unpack(p.muted))
+  U.rosterHint:SetTextColor(unpack(p.muted))
+  U.footer:SetTextColor(unpack(p.muted))
+ elseif stockTheme then
   for _,b in ipairs(U.buttons) do
    if not b.listRow and b~=U.launcher then b.label:SetTextColor(unpack(p.accent)) end
   end
@@ -235,7 +349,8 @@ function U.Paint()
  local crest=M.Logos[M.LogoIndex(s.logo)]
  local wings=crest[1]=='headhunter'
  U.guildCrest:SetTexture(crest[3])
- U.guildCrest:SetSize(wings and 92 or 56,wings and 92 or 56)
+ local crestSize=wings and (hunter and 100 or 92) or 56
+ U.guildCrest:SetSize(crestSize,crestSize)
  U.guildCrest:ClearAllPoints()
  U.guildCrest:SetPoint('TOP',0,wings and 0 or -16)
  if s.decor then U.guildCrest:Show() else U.guildCrest:Hide() end
@@ -247,7 +362,8 @@ function U.Paint()
   U.launcher.icon:SetSize(size,size)
   U.launcher.bg:SetColorTexture(0,0,0,0)
  end
- for _,line in ipairs(U.closeLines) do line:SetColorTexture(p.accent[1],p.accent[2],p.accent[3],1) end
+ U.windowClose.label:SetTextColor(unpack(p.accent))
+ for _,line in ipairs(U.closeLines) do line:SetColorTexture(p.accent[1],p.accent[2],p.accent[3],0.75) end
  for _,line in ipairs(U.resizeLines) do line:SetColorTexture(p.accent[1],p.accent[2],p.accent[3],0.95) end
 end
 function U.Status(message) if U.footer then U.footer:SetText(M.Plain(message or A.status)) end end
@@ -255,7 +371,37 @@ local function handoff()
  local ok,msg=A.Stock()
  if ok then U.window:Hide() else U.Status(msg) end
 end
+local function layoutTabs()
+ local hidden=U.settings.hiddenTabs
+ local index=0
+ for _,item in ipairs(M.Tabs) do
+  local key=item[1]
+  local b=U.tabButtons[key]
+  local visible=not hidden[key]
+  b:SetShown(visible)
+  if visible and key~='about' then
+   b:ClearAllPoints();b:SetPoint('TOPLEFT',10,-158-index*48)
+   index=index+1
+  end
+  if U.tabOptions[key] then U.tabOptions[key]:SetChecked(visible) end
+ end
+ local x=0
+ for _,key in ipairs({'info','roster','chat'}) do
+  local b=U.overviewLinks[key]
+  b:SetShown(not hidden[key])
+  if not hidden[key] then
+   b:ClearAllPoints();b:SetPoint('BOTTOMLEFT',x,34)
+   x=x+b:GetWidth()+15
+  end
+ end
+ U.UpdateUnread()
+end
 function U.ShowTab(key)
+ if U.settings.hiddenTabs[key] then
+  for _,item in ipairs(M.Tabs) do
+   if not U.settings.hiddenTabs[item[1]] then key=item[1];break end
+  end
+ end
  U.tab=key
  for name,p in pairs(U.pages) do if name==key then p:Show() else p:Hide() end end
  local titles={overview='Дом гильдии',roster='Участники',chat='Гильдейский чат',news='Новости гильдии',info='Информация о гильдии',manage='Управление',notes='Заметки',settings='Настройки',about='Об аддоне'}
@@ -300,14 +446,16 @@ local function overview(page)
  local function footerButton(label,x,y,width,action)
   local b=button(page,label,0,0,width,action)
   b:ClearAllPoints();b:SetPoint('BOTTOMLEFT',x,y)
+  return b
  end
  footerButton('Назад',0,84,95,function() U.overviewPage=U.overviewPage-1;U.Refresh() end)
  U.overviewPageLabel=text(page,'',0,0,13,280)
  U.overviewPageLabel:ClearAllPoints();U.overviewPageLabel:SetPoint('BOTTOMLEFT',110,92)
  footerButton('Далее',395,84,95,function() U.overviewPage=U.overviewPage+1;U.Refresh() end)
- footerButton('Информация гильдии',0,34,225,function() U.ShowTab('info') end)
- footerButton('Полный состав',240,34,180,function() U.ShowTab('roster') end)
- footerButton('Чат',435,34,100,function() U.ShowTab('chat') end)
+ U.overviewLinks={
+  info=footerButton('Информация гильдии',0,34,225,function() U.ShowTab('info') end),
+  roster=footerButton('Полный состав',240,34,180,function() U.ShowTab('roster') end),
+  chat=footerButton('Чат',435,34,100,function() U.ShowTab('chat') end)}
  page:SetScript('OnSizeChanged',function(_,_,height)
   if page:IsVisible() and overviewPageSize(height)~=U.overviewPageSize then U.RefreshOverview() end
  end)
@@ -348,22 +496,182 @@ local function rosterPageSize(height)
  local size=1+math.floor((height-rosterFooterHeight-rosterRowTop-rosterRowHeight)/gap)
  return math.max(1,math.min(maxRosterRows,size)),gap
 end
+local function exchangeWindow(page)
+ local f=CreateFrame('Frame',nil,page)
+ U.exchange=f
+ f:SetAllPoints();f:SetFrameStrata('FULLSCREEN_DIALOG');f:SetFrameLevel(350)
+ f:EnableMouse(true);f:Hide()
+ local cover=f:CreateTexture(nil,'BACKGROUND')
+ cover:SetAllPoints();cover:SetColorTexture(0.02,0.02,0.03,0.94)
+ local card=CreateFrame('Frame',nil,f)
+ card:SetSize(740,520);card:SetPoint('CENTER');surface(card,true)
+ local function label(value,x,y,size,width)
+  local line=text(card,value,x,y,size,width);line.maxSize=size
+  return line
+ end
+ local function action(title,x,y,width,callback)
+  local b=button(card,title,x,y,width,callback);b.label.maxSize=15
+  return b
+ end
+ label('Обмен профессиями',20,-19,19,360)
+ local prompt=label('',20,-60,14,700)
+ local hint=label('',20,-84,13,700)
+ local box,scroll=scrollInput(card,20,-113,700,157,P.codeLimit+257)
+ f.input=box
+ local status=label('',20,-284,14,700);f.status=status
+ local preview=label('',20,-315,13,700);f.preview=preview
+ preview:SetHeight(98);preview:SetWordWrap(true)
+ local position=label('',153,-429,13,90)
+ local function reset()
+  f.plan=nil;f.confirm:SetEnabled(false);f.confirm:Hide()
+  preview:SetText('');status:SetText('');position:SetText('')
+  f.back:Hide();f.next:Hide()
+ end
+ local function selectCode()
+  box:SetFocus();box:HighlightText();scroll:SetVerticalScroll(0)
+ end
+ local function showPage(i)
+  local total
+  if f.importing then
+   if not f.plan then return end
+   total=math.ceil(#f.plan.lines/2)
+   if i<1 or i>total then return end
+   preview:SetText(M.Plain(table.concat(f.plan.lines,'\n',(i-1)*2+1,math.min(2*i,#f.plan.lines))))
+  else
+   if not f.codes or not f.codes[i] then return end
+   total=#f.codes
+   local part=f.codes[i]
+   box:SetText(part.code);selectCode()
+   status:SetText('Участников в этом коде: '..part.count..'     •     Код '..i..' из '..total)
+   preview:SetText('В код входят название гильдии, полные имена и ваши отметки профессий. Описания, гильдейские заметки и полученные от других игроков отметки остаются у вас.\n\n'..
+    (total>1 and 'Скопируйте и импортируйте каждый код отдельно.' or 'Для одного игрока откройте его карточку и нажмите «Код игрока».'))
+  end
+  f.index=i
+  f.back:SetShown(total>1);f.next:SetShown(total>1)
+  f.back:SetEnabled(i>1);f.next:SetEnabled(i<total)
+  position:SetText(total>1 and (i..' / '..total) or '')
+ end
+ local function mode(importing)
+  reset()
+  f.importing=importing;f.codes=nil
+  f.importTab.selected=importing;f.exportTab.selected=not importing
+  f.check:SetShown(importing);f.select:SetShown(not importing)
+  box:SetText('');scroll:SetVerticalScroll(0)
+  if importing then
+   prompt:SetText('Вставьте один код GP1 через Ctrl+V и нажмите «Проверить».')
+   hint:SetText('Обновятся только полученные профессии у совпавших игроков. Ваши записи сохранятся.')
+   box:SetFocus()
+  else
+   prompt:SetText('Скопируйте выделенный код через Ctrl+C и передайте его другому игроку.')
+   hint:SetText('На другом клиенте откройте «Участники» → «Обмен профессиями» → «Импорт».')
+   local pages,err=P.Export(f.guild)
+   f.codes=pages;f.select:SetEnabled(pages~=nil)
+   if pages then showPage(1) else status:SetText(err);box:ClearFocus() end
+  end
+  U.Paint()
+ end
+ f.exportTab=action('Экспорт',402,-12,150,function() mode(false) end)
+ f.importTab=action('Импорт',562,-12,158,function() mode(true) end)
+ f.back=action('Назад',20,-420,120,function() showPage(f.index-1) end)
+ f.next=action('Далее',245,-420,120,function() showPage(f.index+1) end)
+ f.select=action('Выделить код',20,-471,196,selectCode)
+ f.check=action('Проверить',20,-471,168,function()
+  reset()
+  if not U.writable or U.settings.hideMemberCards then return end
+  local plan,err=P.Preview(f.guild,box:GetText())
+  if not plan then status:SetText(err);return end
+  f.plan=plan
+  status:SetText('К обновлению: '..plan.changed..'     •     Без изменений: '..plan.same..'     •     Пропущено: '..plan.skipped)
+  if plan.changed>0 then showPage(1);f.confirm:SetEnabled(true);f.confirm:Show()
+  else preview:SetText('Изменений нет. Игроки без точного совпадения полного имени пропускаются.') end
+ end)
+ f.confirm=action('Применить',201,-471,184,function()
+  if not f.plan or not U.writable or U.settings.hideMemberCards then return end
+  local ok,msg=P.Apply(f.guild,box:GetText(),f.plan)
+  reset()
+  if ok then box:SetText('');U.RefreshRoster();U.Paint() end
+  status:SetText(msg)
+ end)
+ f.confirm.selected=true
+ f.close=action('Закрыть',555,-471,165,function() f:Hide() end)
+ box:HookScript('OnTextChanged',function(_,user)
+  if f.importing then reset()
+  elseif user and f.codes then box:SetText(f.codes[f.index].code);selectCode() end
+ end)
+ box:SetScript('OnEscapePressed',function() f:Hide() end)
+ f:SetScript('OnHide',function()
+  f.guild=nil;f.codes=nil;f.importing=nil
+  box:ClearFocus();box:SetText('');reset()
+ end)
+ page:HookScript('OnHide',function() f:Hide() end)
+ U.exchangeButton=button(page,'Обмен профессиями',0,0,240,function()
+  if U.settings.hideMemberCards or not U.writable or not A.guild or #A.rows==0 then
+   U.Status('Для обмена откройте доступный состав гильдии.');return
+  end
+  if U.openPicker then U.openPicker:Hide() end
+  U.search:ClearFocus();GameTooltip:Hide()
+  f.guild=A.guild;f:Show();mode(false)
+ end)
+ U.exchangeButton.label.maxSize=15
+ U.exchangeButton:ClearAllPoints();U.exchangeButton:SetPoint('BOTTOMRIGHT',0,42)
+end
+-- Widths are based on the smallest supported window. Extra space goes to
+-- names, the two profession columns and the original note before short fields.
+local rosterCols={
+ {'Имя','name','label',122,21},{'Класс','className','classLabel',75,7},
+ {'Ур.','level','level',43,0},{'Звание','rank','rank',73,6},{'Зона','zone','zone',75,9},
+ {'Профессии','profession','jobs',117,16},{'Из заметок','inferred','inferred',115,16},
+ {'Заметка','note','note',102,25}}
+local function layoutRoster(width,enabled)
+ width=math.max(750,math.floor(width))
+ if width==U.rosterWidth and enabled==U.rosterCards then return end
+ U.rosterWidth=width;U.rosterCards=enabled
+ local extra=width-750
+ local searchWidth=181+math.floor(extra*0.45)
+ local classWidth=156+math.floor(extra*0.22)
+ local jobWidth=width-searchWidth-classWidth-198
+ U.search:SetWidth(searchWidth)
+ local function position(control,x,w)
+  control:ClearAllPoints();control:SetPoint('TOPLEFT',x,-78);control:SetWidth(w)
+  control.label:SetWidth(w-24)
+ end
+ position(U.classPicker,searchWidth+24,enabled and classWidth or classWidth+jobWidth+9)
+ position(U.professionPicker,searchWidth+classWidth+33,jobWidth)
+ position(U.onlineButton,width-156,156)
+ local x=0
+ for i,c in ipairs(rosterCols) do
+  local b=U.columns[i]
+  local visible=enabled or (i~=6 and i~=7)
+  b:SetShown(visible)
+  local w=i==#rosterCols and width-x or c[4]+math.floor((width-750)*c[5]/100)
+  b:ClearAllPoints();b:SetPoint('TOPLEFT',x,-126);b:SetWidth(w);b.label:SetWidth(headerWidth(b))
+  for _,row in ipairs(U.rowButtons) do
+   local cell=row[c[3]]
+   cell:SetShown(visible)
+   local dx=i==1 and 12 or 5
+   cell:ClearAllPoints();cell:SetPoint('TOPLEFT',x+dx,-8);cell:SetWidth(w-dx-2)
+   if i==1 then row:SetWidth(width) end
+  end
+  if visible then x=x+w+4 end
+ end
+end
 local function roster(page)
  U.rosterHint=heading(page,'Участники гильдии','')
  U.rosterHint.maxSize=16
  U.cardsToggle=button(page,'',526,0,224,function()
   U.settings.hideMemberCards=not U.settings.hideMemberCards
   U.professionFilter=nil;U.page=1;U.selected=nil
-  if U.sort=='profession' then U.sort='name';U.descending=false end
-  U.memberCard.close()
+  if U.sort=='profession' or U.sort=='inferred' then U.sort='name';U.descending=false end
+  U.memberCard.close();U.exchange:Hide();GameTooltip:Hide()
   if U.openPicker then U.openPicker:Hide() end
   U.search:SetText('');U.query='';U.RefreshRoster();U.Paint()
  end)
+ U.cardsToggle:ClearAllPoints();U.cardsToggle:SetPoint('TOPRIGHT',0,0)
  U.search=edit(page,6,-78,181,'Поиск по списку участников',function(q)
   U.query=q;U.page=1;U.RefreshRoster()
  end)
  U.searchHint=text(U.search,'Поиск...',6,-7,13,156)
- U.searchHint:SetWordWrap(false)
+ U.searchHint:SetWordWrap(false);U.searchHint.maxSize=15
  U.professionFilter=nil
  U.classPicker=picker(page,'Все классы',205,-78,156,function() return M.ClassOptions(A.rows) end,function(key)
   U.classFilter=key~='all' and key or nil;U.page=1;U.selected=nil;U.RefreshRoster()
@@ -373,22 +681,31 @@ local function roster(page)
  end)
  U.onlineButton=button(page,'',594,-78,156,function() U.online=not U.online;U.page=1;U.RefreshRoster() end)
  U.cardsToggle.label.maxSize=16
- U.professionPicker.label.maxSize=15;U.onlineButton.label.maxSize=15
+ U.classPicker.label.maxSize=15;U.professionPicker.label.maxSize=15;U.onlineButton.label.maxSize=15
  U.columns={}
- local cols={{'Имя','name',0,158},{'Класс','className',162,87},{'Ур.','level',253,48},
-  {'Звание','rank',305,90},{'Зона','zone',399,98},{'Профессии','profession',501,136},{'Заметка','note',641,109}}
- for _,c in ipairs(cols) do
+ for _,c in ipairs(rosterCols) do
   local key=c[2]
-  local b=button(page,c[1],c[3],-126,c[4],function()
+  local b=button(page,c[1],0,-126,c[4],function()
    if U.sort==key then U.descending=not U.descending else U.sort=key;U.descending=false end
    U.page=1;U.RefreshRoster();U.Paint()
   end)
   b.key=key;b.caption=c[1];b.label:SetWordWrap(false)
   b.label:ClearAllPoints();b.label:SetPoint('TOPLEFT',6,-8);b.label:SetWidth(c[4]-10)
-  b.compactHeader=true;b.label.maxSize=15
+  b.compactHeader=true;b.label.maxSize=13
   b.marker=b:CreateTexture(nil,'OVERLAY')
   b.marker:SetHeight(2);b.marker:SetPoint('BOTTOMLEFT');b.marker:SetPoint('BOTTOMRIGHT')
   b.marker:SetColorTexture(1,0.67,0.31,1)
+  if key=='profession' or key=='inferred' then
+   -- The Forever font can lack the two Unicode arrow glyphs. Five horizontal
+   -- strips form the pointer without any text, font fallback or rotation.
+   b.arrow={}
+   for i=1,5 do
+    local strip=b:CreateTexture(nil,'OVERLAY')
+    strip:SetPoint('CENTER',b,'RIGHT',-11,(3-i)*1.5)
+    strip:SetSize(i*2,1.5);strip:SetColorTexture(1,0.79,0.45,1)
+    strip:Hide();b.arrow[i]=strip
+   end
+  end
   U.columns[#U.columns+1]=b
  end
  U.rowButtons={}
@@ -400,18 +717,25 @@ local function roster(page)
    if not U.settings.hideMemberCards then U.memberCard.open(member) end
   end)
   b.listRow=true;b:SetHeight(rosterRowHeight)
-  b.label:SetWidth(143)
-  b.classLabel=text(b,'',168,-8,13,81)
-  b.level=text(b,'',259,-8,13,38);b.rank=text(b,'',311,-8,13,84);b.zone=text(b,'',405,-8,13,92)
-  b.jobs=text(b,'',507,-8,12,130);b.jobs.maxSize=14;b.note=text(b,'',647,-8,13,100)
-  for _,cell in ipairs({b.label,b.classLabel,b.level,b.rank,b.zone,b.jobs,b.note}) do cell:SetWordWrap(false) end
+  b.rowIndex=i
+  for _,c in ipairs(rosterCols) do
+   local field=c[3];local profession=field=='jobs' or field=='inferred'
+   local cell=field=='label' and b.label or text(b,'',0,-8,profession and 12 or 13,c[4]-7)
+   cell:SetWordWrap(false);cell.maxSize=profession and 13 or 15
+   b[field]=cell
+  end
   b:SetScript('OnEnter',function(self)
    if not self.member then return end
    GameTooltip:SetOwner(self,'ANCHOR_RIGHT');GameTooltip:SetText(M.Plain(self.member.name))
    GameTooltip:AddLine(M.Plain(self.member.className..' / '..self.member.rank),0.8,0.75,0.9,true)
+   if self.member.online and self.member.zone and self.member.zone~='' then
+    GameTooltip:AddLine(M.Plain(self.member.zone),0.8,0.75,0.68,true)
+   end
    if self.member.note and self.member.note~='' then GameTooltip:AddLine('Гильдия: '..M.Plain(self.member.note),0.9,0.9,0.9,true) end
    if self.card then
-    if self.card.full~='' then GameTooltip:AddLine(M.Plain(self.card.full),1,0.76,0.37,true) end
+    if self.card.full~='' then GameTooltip:AddLine('Профессии: '..M.Plain(self.card.full),1,0.76,0.37,true) end
+    if self.card.guess then GameTooltip:AddLine('Из заметки: '..self.card.guess.full,0.68,0.84,1,true) end
+    if self.card.imported~='' then GameTooltip:AddLine('Из кода: '..M.Plain(self.card.imported),0.65,0.86,0.86,true) end
     if self.card.description~='' then GameTooltip:AddLine('Личное: '..M.Plain(self.card.description),0.54,0.87,0.92,true) end
    end
    if not U.settings.hideMemberCards then GameTooltip:AddLine('ЛКМ — открыть карточку',0.7,0.7,0.7) end
@@ -421,15 +745,19 @@ local function roster(page)
   U.rowButtons[i]=b
  end
  P.Editor(U,page,text,button,surface)
+ exchangeWindow(page)
  local prev=button(page,'Назад',0,0,100,function() U.page=U.page-1;U.Refresh() end)
+ prev.label.maxSize=15
  prev:ClearAllPoints();prev:SetPoint('BOTTOMLEFT',0,42)
  U.pageLabel=text(page,'',0,0,13,270)
- U.pageLabel:ClearAllPoints();U.pageLabel:SetPoint('BOTTOMLEFT',115,50)
+ U.pageLabel.maxSize=15;U.pageLabel:ClearAllPoints();U.pageLabel:SetPoint('BOTTOMLEFT',115,50)
  local next=button(page,'Далее',0,0,100,function() U.page=U.page+1;U.Refresh() end)
+ next.label.maxSize=15
  next:ClearAllPoints();next:SetPoint('BOTTOMLEFT',390,42)
  U.detail=text(page,'Выберите участника — полное имя появится здесь.',0,0,13,740)
- U.detail:ClearAllPoints();U.detail:SetPoint('BOTTOMLEFT',0,0);U.detail:SetHeight(40)
- page:SetScript('OnSizeChanged',function(_,_,height)
+ U.detail.maxSize=14;U.detail:ClearAllPoints();U.detail:SetPoint('BOTTOMLEFT',0,0);U.detail:SetHeight(40)
+ page:SetScript('OnSizeChanged',function(_,width,height)
+  layoutRoster(width,not U.settings.hideMemberCards)
   if page:IsVisible() and rosterPageSize(height)~=U.rosterPageSize then U.RefreshRoster() end
  end)
 end
@@ -717,8 +1045,48 @@ local function notes(page)
  end)
  show()
 end
+local function tabOptions(page)
+ local f=CreateFrame('Frame',nil,page)
+ U.tabsDialog=f;U.tabOptions={}
+ f:SetAllPoints();f:SetFrameStrata('FULLSCREEN_DIALOG');f:SetFrameLevel(350)
+ f:EnableMouse(true);f:Hide()
+ local cover=f:CreateTexture(nil,'BACKGROUND');cover:SetAllPoints();cover:SetColorTexture(0.02,0.015,0.02,0.95)
+ local card=CreateFrame('Frame',nil,f);card:SetSize(708,402);card:SetPoint('CENTER');surface(card,true)
+ text(card,'Видимые вкладки',24,-22,20,655)
+ local hint=text(card,'Снимите галочку, чтобы скрыть вкладку. Данные останутся на месте.',24,-61,14,660)
+ hint.maxSize=16
+ local n=0
+ for _,item in ipairs(M.Tabs) do
+  local key,label=item[1],item[2]
+  if key~='settings' then
+   local x,y=24+(n%2)*340,-107-math.floor(n/2)*50
+   local check=CreateFrame('CheckButton',nil,card,'UICheckButtonTemplate')
+   check:SetSize(32,32);check:SetPoint('TOPLEFT',x,y)
+   local function toggle()
+    U.settings.hiddenTabs[key]=not check:GetChecked() or nil
+    layoutTabs();U.Paint()
+   end
+   check:SetScript('OnClick',toggle)
+   check.caption=button(card,label,x+36,y,282,function() check:SetChecked(not check:GetChecked());toggle() end)
+   check.caption.label.maxSize=16
+   U.tabOptions[key]=check;n=n+1
+  end
+ end
+ text(card,'«Настройки» всегда доступны.',24,-310,13,655)
+ U.restoreTabs=button(card,'Показать все',24,-348,220,function()
+  U.settings.hiddenTabs={};layoutTabs();U.Paint()
+ end)
+ U.tabsDone=button(card,'Готово',492,-348,190,function() f:Hide() end)
+ U.tabsDone.selected=true
+ U.tabsButton=button(page,'Вкладки',536,0,185,function()
+  U.displayNameInput:ClearFocus();layoutTabs();f:Show();U.Paint()
+ end)
+ U.tabsButton.label.maxSize=16
+ page:HookScript('OnHide',function() f:Hide() end)
+end
 local function settings(page)
  heading(page,'Оформление и оповещения',U.writable and 'Личные настройки • не меняют оформление у других участников' or '')
+ tabOptions(page)
  local names={{'headhunter','Head Hunters'},{'dark','Тёмная'},{'azeroth','Азерот'},{'forever','Forever / стандартная'}}
  for i,v in ipairs(names) do
   local key=v[1]
@@ -741,7 +1109,7 @@ local function settings(page)
  U.decorButton=button(page,'',370,-364,350,function() U.settings.decor=not U.settings.decor;U.Refresh();U.Paint() end)
  button(page,'Сбросить оформление',0,-403,300,function()
   local fresh=M.Settings(nil)
-  for k,v in pairs(fresh) do if k~='notes' then U.settings[k]=v end end
+  for k,v in pairs(fresh) do if k~='notes' and k~='hiddenTabs' then U.settings[k]=v end end
   U.displayNameInput:SetText('')
   U.Refresh();U.Paint()
  end)
@@ -790,7 +1158,8 @@ function U.Refresh()
  if U.lastGuild~=A.guild then
   U.classFilter=nil;U.professionFilter=nil;U.chatDrafts={}
   if U.openPicker then U.openPicker:Hide() end
-  U.query='';U.search:SetText('');U.memberCard.close()
+  U.query='';U.search:SetText('');U.memberCard.close();U.exchange:Hide()
+  if U.copyWindow then U.copyWindow:Hide() end
   U.selected=nil;U.lastGuild=A.guild;U.page=1;U.overviewPage=1;U.overviewFilter='all'
   U.chatQuery='';U.chatSearch:SetText('')
   if U.composer then U.composer:SetText('') end
@@ -827,14 +1196,13 @@ end
 function U.RefreshRoster()
  local enabled=not U.settings.hideMemberCards
  U.memberCard.validate()
+ U.exchangeButton:SetShown(enabled and U.writable)
  U.searchHint:SetShown(U.query=='')
  U.cardsToggle.label.maxSize=16
  U.cardsToggle.label:SetText(enabled and 'Карточки: вкл.' or 'Карточки: выкл.')
- U.rosterHint:SetText(enabled and 'Клик по игроку — карточка. Знак + у заметки — есть личное описание.'
+ U.rosterHint:SetText(enabled and 'Голубым отмечены профессии из заметки гильдии. Нажмите на игрока для проверки.'
   or 'Карточки скрыты. Поиск по имени, классу, званию, зоне и заметке гильдии.')
  U.professionPicker:SetShown(enabled)
- U.classPicker:SetWidth(enabled and 156 or 380)
- U.classPicker.label:SetWidth(enabled and 132 or 356)
  U.onlineButton.label:SetText(U.online and 'Только в сети' or 'Все игроки')
  local profession='Все профессии'
  for _,v in ipairs(P.options) do if v.key==U.professionFilter then profession=v.label end end
@@ -842,13 +1210,14 @@ function U.RefreshRoster()
  for _,c in ipairs(U.columns) do
   c.selected=c.key==U.sort
   c.marker:SetShown(c.selected)
-  c.label:SetText(c.caption..(c.selected and c.key=='profession' and (U.descending and ' ↓' or ' ↑') or ''))
+  if c.arrow then
+   for i,strip in ipairs(c.arrow) do
+    strip:SetShown(c.selected)
+    if c.selected then strip:SetWidth((U.descending and #c.arrow+1-i or i)*2) end
+   end
+  end
  end
- U.columns[6]:SetShown(enabled)
- local noteColumn=U.columns[7]
- noteColumn:ClearAllPoints();noteColumn:SetPoint('TOPLEFT',enabled and 641 or 501,-126)
- noteColumn:SetWidth(enabled and 109 or 249)
- noteColumn.label:SetWidth(enabled and 99 or 239)
+ layoutRoster(U.pages.roster:GetWidth(),enabled)
  local classLabel=U.classFilter or 'Все классы'
  for _,option in ipairs(M.ClassOptions(A.rows)) do if option.key==U.classFilter then classLabel=option.label end end
  U.classPicker.label:SetText(M.Plain(classLabel))
@@ -871,10 +1240,9 @@ function U.RefreshRoster()
   if r then
    b:Show();b.label:SetText((r.online and '|cff74d6a5•|r ' or '|cff888888•|r ')..M.Plain(r.name))
    b.level:SetText(r.level);b.rank:SetText(M.Plain(r.rank));b.zone:SetText(r.online and M.Plain(r.zone) or 'Не в сети')
-   b.jobs:SetShown(enabled)
    b.jobs:SetText(b.card and b.card.summary~='' and b.card.summary or '—')
-   b.note:ClearAllPoints();b.note:SetPoint('TOPLEFT',enabled and 647 or 507,-8)
-   b.note:SetWidth(enabled and 100 or 240)
+   local guess=b.card and b.card.guess
+   b.inferred:SetText(guess and '|cff9ecce5'..guess.summary..'|r' or '—')
    local mark=b.card and b.card.description~='' and '|cff86dfed+ |r' or ''
    b.note:SetText(mark..M.Plain(r.note or ''))
    b.classLabel:SetText(M.Plain(r.className or ''))
@@ -884,8 +1252,66 @@ function U.RefreshRoster()
  end
  if not U.selected then U.detail:SetText('Выберите участника — полное имя появится здесь.') end
 end
+local function windowControls(f)
+ -- Both the visible face and the X belong to the clickable frame. Keep the
+ -- drag handle clear of the entire button, including after a corner resize.
+ local inset,size,gap=62,36,8
+ local drag=CreateFrame('Frame',nil,f);U.titleDrag=drag
+ drag:SetPoint('TOPLEFT',f,'TOPLEFT',210,-6)
+ drag:SetPoint('TOPRIGHT',f,'TOPRIGHT',-(inset+size+gap),-6)
+ drag:SetHeight(80);drag:EnableMouse(true);drag:RegisterForDrag('LeftButton')
+ local close=CreateFrame('Button',nil,f);U.windowClose=close
+ close:SetSize(size,size);close:SetPoint('TOPRIGHT',f,'TOPRIGHT',-inset,-22)
+ close:SetFrameLevel(drag:GetFrameLevel()+2)
+ close:EnableMouse(true);close:SetHitRectInsets(0,0,0,0);close:RegisterForClicks('LeftButtonUp')
+ close.face=close:CreateTexture(nil,'BACKGROUND');close.face:SetAllPoints(close)
+ close.face:SetColorTexture(0.12,0.065,0.065,0.97)
+ close.bg=close:CreateTexture(nil,'BORDER');close.bg:SetAllPoints(close)
+ close.bg:SetColorTexture(0.61,0.08,0.07,0.9);close.bg:Hide()
+ close.label=close:CreateFontString(nil,'OVERLAY','GameFontNormalLarge')
+ close.label:SetAllPoints(close);close.label:SetJustifyH('CENTER');close.label:SetJustifyV('MIDDLE')
+ close.label:SetFont(STANDARD_TEXT_FONT or 'Fonts\\FRIZQT__.TTF',18,'OUTLINE');close.label:SetText('X')
+ U.closeLines={}
+ for i,edge in ipairs({'TOP','BOTTOM'}) do
+  local line=close:CreateTexture(nil,'ARTWORK')
+  line:SetPoint(edge,close,edge,0,0);line:SetSize(size,1);U.closeLines[i]=line
+ end
+ close:SetScript('OnEnter',function() close.bg:Show() end)
+ close:SetScript('OnLeave',function() close.bg:Hide() end)
+ close:SetScript('OnClick',function() f:Hide() end)
+
+ local resize=CreateFrame('Button',nil,f);U.resizeHandle=resize
+ resize:SetSize(24,24);resize:SetPoint('BOTTOMRIGHT',f,'BOTTOMRIGHT',-1,1);resize:EnableMouse(true)
+ U.resizeLines={}
+ for i=1,3 do
+  local line=resize:CreateTexture(nil,'OVERLAY');line:SetSize(4+i*4,2)
+  line:SetPoint('CENTER',resize,'BOTTOMRIGHT',-5-i*3,5+i*3)
+  line:SetRotation(math.pi/4);U.resizeLines[i]=line
+ end
+ local interaction
+ local function finish()
+  if not interaction then return end
+  local sizing=interaction=='resize'
+  interaction=nil
+  f:StopMovingOrSizing()
+  if sizing then U.settings.width=f:GetWidth();U.settings.height=f:GetHeight() end
+  local x,y=f:GetCenter();local px,py=UIParent:GetCenter()
+  if x and y and px and py then
+   U.settings.x=x-px/U.settings.scale;U.settings.y=y-py/U.settings.scale
+  end
+ end
+ drag:SetScript('OnDragStart',function()
+  if not interaction then interaction='move';f:StartMoving() end
+ end)
+ drag:SetScript('OnDragStop',finish)
+ resize:SetScript('OnMouseDown',function(_,mouse)
+  if mouse=='LeftButton' and not interaction then interaction='resize';f:StartSizing('BOTTOMRIGHT') end
+ end)
+ resize:SetScript('OnMouseUp',function(_,mouse) if mouse=='LeftButton' then finish() end end)
+ f:HookScript('OnHide',function() close.bg:Hide();finish() end)
+end
 function U.Create(settingsValue,writable)
- U.settings=settingsValue;U.writable=writable
+ U.settings=settingsValue;U.writable=writable;U.innerFrames={}
  local f=CreateFrame('Frame','GuildPanelWindow',UIParent,'BackdropTemplate');U.window=f
  f:SetSize(settingsValue.width or 1060,settingsValue.height or 700)
  f:SetPoint('CENTER',UIParent,'CENTER',settingsValue.x or 0,settingsValue.y or 0)
@@ -893,17 +1319,7 @@ function U.Create(settingsValue,writable)
  if f.SetResizeBounds then f:SetResizeBounds(1020,700,1500,1000) end
  f:EnableMouse(true);f:SetFrameStrata('DIALOG')
  U.background=f:CreateTexture(nil,'BACKGROUND');U.background:SetAllPoints()
- U.bloodDrips={}
- for i=1,21 do
-  local x=22+(i-1)*46
-  local length=7+(i*17)%29
-  local drip=f:CreateTexture(nil,'BORDER');drip:SetSize(3+(i%3),length)
-  drip:SetPoint('TOPLEFT',x,-2);drip:SetColorTexture(0.48+(i%3)*0.06,0.015,0.035,0.9)
-  U.bloodDrips[#U.bloodDrips+1]=drip
-  local tip=f:CreateTexture(nil,'BORDER');tip:SetSize(4,4);tip:SetRotation(math.pi/4)
-  tip:SetPoint('TOPLEFT',x,-length);tip:SetColorTexture(0.53,0.015,0.035,0.9)
-  U.bloodDrips[#U.bloodDrips+1]=tip
- end
+ hunterFrame(f)
  local chrome=CreateFrame('Frame',nil,f,'BackdropTemplate')
  chrome:SetAllPoints();chrome:SetFrameLevel(f:GetFrameLevel())
  U.stockChrome=chrome
@@ -924,37 +1340,24 @@ function U.Create(settingsValue,writable)
   inset:SetBackdropBorderColor(0.45,0.39,0.30,1)
  end
  chrome:Hide()
- local side=CreateFrame('Frame',nil,f);side:SetPoint('TOPLEFT',12,-12);side:SetPoint('BOTTOMLEFT',12,12);side:SetWidth(184);surface(side)
+ local side=CreateFrame('Frame',nil,f);side:SetPoint('TOPLEFT',12,-12);side:SetPoint('BOTTOMLEFT',12,12);side:SetWidth(184)
+ U.sideSurface=surface(side)
  U.guildCrest=side:CreateTexture(nil,'ARTWORK')
- text(side,'HEAD HUNTERS',12,-86,16,160):SetJustifyH('CENTER')
- text(side,'Ваш гильдейский дом',12,-111,11,160):SetJustifyH('CENTER')
- local tabs={{'overview','Обзор'},{'roster','Участники'},{'chat','Чат гильдии'},{'news','Новости'},{'info','Информация'},{'manage','Управление'},{'notes','Заметки'},{'settings','Настройки'},{'about','Об аддоне'}}
+ U.brand=text(side,'HEAD HUNTERS',6,-98,15,172);U.brand:SetJustifyH('CENTER');U.brand.maxSize=15;U.brand:SetWordWrap(false)
+ U.tagline=text(side,'Ваш гильдейский дом',12,-122,11,160);U.tagline:SetJustifyH('CENTER');U.tagline.maxSize=12
+ local tabs=M.Tabs
+ U.tabButtons={}
  for i,v in ipairs(tabs) do
   local key=v[1]
   local b=button(side,v[2],10,-158-(i-1)*48,164,function() U.ShowTab(key) end)
-  b.tab=key
-  if key=='about' then b:ClearAllPoints();b:SetPoint('BOTTOMLEFT',10,14) end
+  b.tab=key;U.tabButtons[key]=b;b.label.maxSize=15;b.label:SetWordWrap(false)
+  if key=='about' then b:ClearAllPoints();b:SetPoint('BOTTOMLEFT',10,42) end
  end
- local sideNote=text(side,'0.5.0 / FOREVER\nНастройки только у вас',0,0,11,160)
- sideNote:ClearAllPoints();sideNote:SetPoint('BOTTOMLEFT',15,60)
- local drag=CreateFrame('Frame',nil,f);drag:SetPoint('TOPLEFT',210,-6);drag:SetPoint('TOPRIGHT',-60,-6);drag:SetHeight(80)
- drag:EnableMouse(true);drag:RegisterForDrag('LeftButton')
- drag:SetScript('OnDragStart',function() f:StartMoving() end)
- drag:SetScript('OnDragStop',function()
-  f:StopMovingOrSizing();local x,y=f:GetCenter();local px,py=UIParent:GetCenter()
-  U.settings.x=x-px/U.settings.scale;U.settings.y=y-py/U.settings.scale
- end)
- U.guildName=text(f,'Гильдейский дом',222,-22,23,650)
- U.section=text(f,'Дом гильдии',223,-59,13,600)
- local close=button(f,'',0,0,32,function() f:Hide() end)
- close:ClearAllPoints();close:SetPoint('TOPRIGHT',-10,-12)
- close.bg:Hide()
- U.closeLines={}
- for i=1,2 do
-  local line=close:CreateTexture(nil,'ARTWORK');line:SetSize(16,2)
-  line:SetPoint('CENTER');line:SetRotation(i==1 and math.pi/4 or -math.pi/4)
-  U.closeLines[i]=line
- end
+ local sideNote=text(side,'0.7.1   /   FOREVER',0,0,11,160);sideNote.maxSize=12;sideNote:SetJustifyH('CENTER')
+ sideNote:ClearAllPoints();sideNote:SetPoint('BOTTOMLEFT',12,86)
+ windowControls(f)
+ U.guildName=text(f,'Гильдейский дом',222,-22,23,650);U.guildName:SetWordWrap(false)
+ U.section=text(f,'Дом гильдии',223,-59,13,600);U.section.maxSize=16
  U.pages={}
  for _,v in ipairs(tabs) do
   local p=CreateFrame('Frame',nil,f);p:SetPoint('TOPLEFT',222,-112);p:SetPoint('BOTTOMRIGHT',-20,52);U.pages[v[1]]=p
@@ -962,24 +1365,15 @@ function U.Create(settingsValue,writable)
  overview(U.pages.overview);roster(U.pages.roster);chat(U.pages.chat)
  guildNews(U.pages.news);guildInfo(U.pages.info);manage(U.pages.manage);notes(U.pages.notes);settings(U.pages.settings);about(U.pages.about)
  U.footer=text(f,'',224,-658,11,590)
- U.footer:ClearAllPoints();U.footer:SetPoint('BOTTOMLEFT',224,20)
+ U.footer:ClearAllPoints();U.footer:SetPoint('BOTTOMLEFT',224,26);U.footer.maxSize=13;U.footer:SetWordWrap(false);U.footer:SetWidth(460)
  local refresh=button(f,'Обновить',0,0,120,function()
   A.Refresh()
   if U.tab=='chat' then U.LoadHistory() else U.Refresh() end
   if U.tab=='news' then A.RequestNews() end
  end)
- refresh:ClearAllPoints();refresh:SetPoint('BOTTOMRIGHT',-155,14)
+ refresh:ClearAllPoints();refresh:SetPoint('BOTTOMRIGHT',-198,19);refresh.label.maxSize=15
  local stock=button(f,'Blizzard',0,0,120,handoff)
- stock:ClearAllPoints();stock:SetPoint('BOTTOMRIGHT',-25,14)
- local resize=CreateFrame('Button',nil,f);resize:SetSize(24,24);resize:SetPoint('BOTTOMRIGHT',-1,1);resize:EnableMouse(true)
- U.resizeLines={}
- for i=1,3 do
-  local line=resize:CreateTexture(nil,'OVERLAY');line:SetSize(4+i*4,2)
-  line:SetPoint('CENTER',resize,'BOTTOMRIGHT',-5-i*3,5+i*3)
-  line:SetRotation(math.pi/4);U.resizeLines[i]=line
- end
- resize:SetScript('OnMouseDown',function() f:StartSizing('BOTTOMRIGHT') end)
- resize:SetScript('OnMouseUp',function() f:StopMovingOrSizing();U.settings.width=f:GetWidth();U.settings.height=f:GetHeight() end)
+ stock:ClearAllPoints();stock:SetPoint('BOTTOMRIGHT',-68,19);stock.label.maxSize=15
  if UISpecialFrames then table.insert(UISpecialFrames,'GuildPanelWindow') end
  local launcher=button(UIParent,'',0,0,44,function(_,mouse)
   if mouse=='RightButton' then
@@ -1011,7 +1405,7 @@ function U.Create(settingsValue,writable)
   GameTooltip:AddLine('ЛКМ — открыть / закрыть\nПКМ — настройки\nПеретащите кнопку в удобное место',0.85,0.75,0.95,true);GameTooltip:Show()
  end)
  launcher:SetScript('OnLeave',function() GameTooltip:Hide();U.Paint() end)
- U.ShowTab('overview');f:Hide()
+ layoutTabs();U.ShowTab('overview');f:Hide()
 end
 function U.ResetLauncher()
  U.settings.launcherX=nil;U.settings.launcherY=nil;U.settings.hideLauncher=false

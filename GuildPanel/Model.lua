@@ -1,5 +1,7 @@
 local M = {}
 M.NoteLimit=30
+M.Tabs={{'overview','Обзор'},{'roster','Участники'},{'chat','Чат гильдии'},{'news','Новости'},
+ {'info','Информация'},{'manage','Управление'},{'notes','Заметки'},{'settings','Настройки'},{'about','Об аддоне'}}
 local defaults = {version=1,theme='headhunter',scale=1,opacity=0.96,font=14,density='comfortable',decor=true,logo='headhunter',displayName=''}
 M.Logos={
  {'shield','Щит','Interface\\Icons\\INV_Shield_04'},
@@ -24,7 +26,7 @@ function M.Settings(saved)
  local result={}
  for k,v in pairs(defaults) do result[k]=v end
  if saved~=nil and (type(saved)~='table' or (saved.version~=nil and saved.version~=1)) then
-  result.notes={}
+  result.notes={};result.hiddenTabs={}
   return result,false
  end
  if type(saved)=='table' then
@@ -45,6 +47,13 @@ function M.Settings(saved)
   if saved.launcherX~=nil and saved.launcherY~=nil then
    result.launcherX=clamp(saved.launcherX,0,-10000,10000)
    result.launcherY=clamp(saved.launcherY,0,-10000,10000)
+  end
+ end
+ result.hiddenTabs={}
+ if type(saved)=='table' and type(saved.hiddenTabs)=='table' then
+  for _,item in ipairs(M.Tabs) do
+   local key=item[1]
+   if key~='settings' and saved.hiddenTabs[key]==true then result.hiddenTabs[key]=true end
   end
  end
  result.notes={}
@@ -160,13 +169,15 @@ function M.Filter(rows, query, online, key, descending, class, cards, profession
  for _,r in ipairs(rows) do
   local card=cards and cards[r]
   local jobs=card and card.full or ''
-  local matches=not profession or profession=='all' or (profession=='none' and jobs=='')
-   or (card and card.jobs[profession]==true)
+  local guess=card and card.guess
+  local inferred=guess and guess.full or ''
+  local matches=not profession or profession=='all' or (profession=='none' and jobs=='' and inferred=='')
+   or (card and card.jobs[profession]==true) or (guess and guess.jobs[profession]==true)
   if matches and (not class or class=='all' or r.class==class) and (not online or r.online) then
    local present=query=='' or M.Fold(table.concat({r.name or '',r.className or r.class or '',
-    r.rank or '',r.zone or '',r.note or '',jobs,card and card.description or ''},' ')):find(query,1,true)
+    r.rank or '',r.zone or '',r.note or '',jobs,inferred,card and card.description or ''},' ')):find(query,1,true)
    if present then
-    local value=key=='profession' and jobs or r[key]
+    local value=key=='profession' and jobs or key=='inferred' and inferred or r[key]
     values[r]=key=='level' and (tonumber(value) or 0) or M.Fold(value)
     out[#out+1]=r
    end
@@ -175,7 +186,7 @@ function M.Filter(rows, query, online, key, descending, class, cards, profession
  table.sort(out,function(a,b)
   local av,bv=values[a],values[b]
   if av==bv then return (a.name or '')<(b.name or '') end
-  if key=='profession' and (av=='' or bv=='') then return bv=='' end
+  if (key=='profession' or key=='inferred') and (av=='' or bv=='') then return bv=='' end
   if descending then return av>bv end
   return av<bv
  end)

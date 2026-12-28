@@ -5,15 +5,16 @@ import os
 from pathlib import Path
 import subprocess
 import sys
+import time
 import zipfile
 
 REPO = "AlohaG0/Guild-Panel"
-VERSION = "0.5.0"
+VERSION = "0.7.1"
 TAG = "v" + VERSION
 NAME = "GuildPanel-" + VERSION
 NOTES = Path("releases") / (NAME + ".md")
 FILES = ("GuildPanel.toc", "Model.lua", "Client.lua", "Members.lua", "UI.lua",
-         "Chat.lua", "Core.lua", "README.md", "HeadHunters.tga")
+         "Chat.lua", "Core.lua", "README.md", "HeadHunters.tga", "BloodIron.tga")
 
 
 def build():
@@ -59,7 +60,7 @@ def publish(artifact, digest):
     source = os.environ["GITHUB_SHA"]
     if subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip() != source:
         raise SystemExit("Unexpected checkout")
-    title = "Guild Panel 0.5.0 — Head Hunters"
+    title = f"Guild Panel {VERSION} — Head Hunters"
     def lookup():
         response = subprocess.check_output(
             ["gh", "api", f"repos/{REPO}/releases?per_page=100"], text=True)
@@ -73,13 +74,26 @@ def publish(artifact, digest):
         print(TAG, "is already public. No changes made.")
         return
 
-    draft = lookup()
-    if (not draft or not draft["draft"] or draft["target_commitish"] != source or
-            draft["body"].replace("\r\n", "\n").strip() != NOTES.read_text(encoding="utf-8").strip()):
-        raise SystemExit("Unexpected draft, leaving it untouched")
+    # The release list can lag behind creation and asset uploads. Retry reads only.
+    def read_draft(require_upload=False):
+        for delay in (0, 1, 2, 4, 8, 10):
+            if delay:
+                time.sleep(delay)
+            item = lookup()
+            if item is None:
+                continue
+            if (not item["draft"] or item["target_commitish"] != source or
+                    item["name"] != title or
+                    (item["body"] or "").replace("\r\n", "\n").strip() != NOTES.read_text(encoding="utf-8").strip()):
+                raise SystemExit("Unexpected draft, leaving it untouched")
+            if not require_upload or any(a.get("digest") for a in item["assets"]):
+                return item
+        raise SystemExit("Draft or asset not visible yet. Check before retrying.")
+
+    draft = read_draft()
     if not draft["assets"]:
         gh("release", "upload", TAG, str(artifact))
-    assets = lookup()["assets"]
+    assets = read_draft(require_upload=True)["assets"]
     if (len(assets) != 1 or assets[0]["name"] != artifact.name or
             assets[0]["state"] != "uploaded" or assets[0]["digest"] != digest):
         raise SystemExit("Release asset verification failed")
