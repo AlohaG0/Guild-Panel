@@ -9,7 +9,7 @@ import time
 import zipfile
 
 REPO = "AlohaG0/Guild-Panel"
-VERSION = "0.7.1"
+VERSION = "0.7.2"
 TAG = "v" + VERSION
 NAME = "GuildPanel-" + VERSION
 NOTES = Path("releases") / (NAME + ".md")

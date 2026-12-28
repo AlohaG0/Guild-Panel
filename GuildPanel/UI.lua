@@ -147,10 +147,9 @@ local function paintHunterButton(b,active)
  elseif b.compactHeader then b.bg:SetColorTexture(0.20,0.125,0.11,0.97)
  else b.bg:SetColorTexture(0.18,0.143,0.138,0.94) end
 end
--- Reserve a fixed right gutter for the graphic; the Forever theme centers text.
+-- A selected header reserves the right edge for the arrow in every theme.
 local function headerWidth(b)
- if b.arrow then return b:GetWidth()-(U.settings.theme=='forever' and 34 or 24) end
- return b:GetWidth()-(U.settings.theme=='forever' and 12 or 10)
+ return b:GetWidth()-(b.selected and 22 or 10)
 end
 local function paintForeverButton(b,active)
  if not b.foreverBorder then
@@ -167,6 +166,7 @@ local function paintForeverButton(b,active)
   b.label:SetJustifyH('CENTER');b.label:SetJustifyV('MIDDLE')
   b.foreverBorder:Show()
  end
+ if b.compactHeader then b.label:SetPoint('CENTER',b,'CENTER',b.selected and -6 or 0,0) end
  if active then
   b.foreverBorder:SetColorTexture(0.82,0.58,0.28,1)
   b.bg:SetColorTexture(0.40,0.095,0.065,1)
@@ -314,7 +314,7 @@ function U.Paint()
     b.label:SetJustifyH('LEFT');b.label:SetJustifyV('TOP')
    end
    if b.compactHeader then
-    b.label:ClearAllPoints();b.label:SetPoint('TOPLEFT',6,-8);b.label:SetWidth(headerWidth(b))
+    b.label:ClearAllPoints();b.label:SetPoint('TOPLEFT',5,-8);b.label:SetWidth(headerWidth(b))
    end
    b.bg:SetColorTexture(p.accent[1],p.accent[2],p.accent[3],active and 0.27 or 0.09)
    if hunter then paintHunterButton(b,active) end
@@ -563,7 +563,7 @@ local function exchangeWindow(page)
    box:SetFocus()
   else
    prompt:SetText('Скопируйте выделенный код через Ctrl+C и передайте его другому игроку.')
-   hint:SetText('На другом клиенте откройте «Участники» → «Обмен профессиями» → «Импорт».')
+   hint:SetText('На другом клиенте в разделе «Участники» откройте «Обмен профессиями» и нажмите «Импорт».')
    local pages,err=P.Export(f.guild)
    f.codes=pages;f.select:SetEnabled(pages~=nil)
    if pages then showPage(1) else status:SetText(err);box:ClearFocus() end
@@ -618,8 +618,8 @@ end
 -- Widths are based on the smallest supported window. Extra space goes to
 -- names, the two profession columns and the original note before short fields.
 local rosterCols={
- {'Имя','name','label',122,21},{'Класс','className','classLabel',75,7},
- {'Ур.','level','level',43,0},{'Звание','rank','rank',73,6},{'Зона','zone','zone',75,9},
+ {'Имя','name','label',116,21},{'Класс','className','classLabel',75,7},
+ {'Ур.','level','level',49,0},{'Звание','rank','rank',73,6},{'Зона','zone','zone',75,9},
  {'Профессии','profession','jobs',117,16},{'Из заметок','inferred','inferred',115,16},
  {'Заметка','note','note',102,25}}
 local function layoutRoster(width,enabled)
@@ -654,6 +654,21 @@ local function layoutRoster(width,enabled)
   end
   if visible then x=x+w+4 end
  end
+end
+-- Draw the shaft and both sides of the tip with WoW lines. All endpoints
+-- follow the button itself when a column changes width.
+local function showSortDirection(b)
+ local selected=b.key==U.sort
+ b.selected=selected
+ b.marker:SetShown(selected)
+ b.label:SetWidth(headerWidth(b))
+ for _,line in ipairs(b.arrow) do line:SetShown(selected) end
+ if not selected then return end
+ local tip=U.descending and -6 or 6
+ b.arrow[1]:SetStartPoint('RIGHT',b,-9,-tip)
+ b.arrow[2]:SetStartPoint('RIGHT',b,-14,0)
+ b.arrow[3]:SetStartPoint('RIGHT',b,-4,0)
+ for _,line in ipairs(b.arrow) do line:SetEndPoint('RIGHT',b,-9,tip) end
 end
 local function roster(page)
  U.rosterHint=heading(page,'Участники гильдии','')
@@ -690,21 +705,16 @@ local function roster(page)
    U.page=1;U.RefreshRoster();U.Paint()
   end)
   b.key=key;b.caption=c[1];b.label:SetWordWrap(false)
-  b.label:ClearAllPoints();b.label:SetPoint('TOPLEFT',6,-8);b.label:SetWidth(c[4]-10)
+  b.label:ClearAllPoints();b.label:SetPoint('TOPLEFT',5,-8);b.label:SetWidth(headerWidth(b))
   b.compactHeader=true;b.label.maxSize=13
   b.marker=b:CreateTexture(nil,'OVERLAY')
   b.marker:SetHeight(2);b.marker:SetPoint('BOTTOMLEFT');b.marker:SetPoint('BOTTOMRIGHT')
   b.marker:SetColorTexture(1,0.67,0.31,1)
-  if key=='profession' or key=='inferred' then
-   -- The Forever font can lack the two Unicode arrow glyphs. Five horizontal
-   -- strips form the pointer without any text, font fallback or rotation.
-   b.arrow={}
-   for i=1,5 do
-    local strip=b:CreateTexture(nil,'OVERLAY')
-    strip:SetPoint('CENTER',b,'RIGHT',-11,(3-i)*1.5)
-    strip:SetSize(i*2,1.5);strip:SetColorTexture(1,0.79,0.45,1)
-    strip:Hide();b.arrow[i]=strip
-   end
+  b.arrow={}
+  for i=1,3 do
+   local line=b:CreateLine(nil,'OVERLAY')
+   line:SetThickness(2);line:SetColorTexture(1,0.82,0.48,1)
+   line:Hide();b.arrow[i]=line
   end
   U.columns[#U.columns+1]=b
  end
@@ -1207,16 +1217,7 @@ function U.RefreshRoster()
  local profession='Все профессии'
  for _,v in ipairs(P.options) do if v.key==U.professionFilter then profession=v.label end end
  U.professionPicker.label:SetText(profession)
- for _,c in ipairs(U.columns) do
-  c.selected=c.key==U.sort
-  c.marker:SetShown(c.selected)
-  if c.arrow then
-   for i,strip in ipairs(c.arrow) do
-    strip:SetShown(c.selected)
-    if c.selected then strip:SetWidth((U.descending and #c.arrow+1-i or i)*2) end
-   end
-  end
- end
+ for _,c in ipairs(U.columns) do showSortDirection(c) end
  layoutRoster(U.pages.roster:GetWidth(),enabled)
  local classLabel=U.classFilter or 'Все классы'
  for _,option in ipairs(M.ClassOptions(A.rows)) do if option.key==U.classFilter then classLabel=option.label end end
@@ -1353,7 +1354,7 @@ function U.Create(settingsValue,writable)
   b.tab=key;U.tabButtons[key]=b;b.label.maxSize=15;b.label:SetWordWrap(false)
   if key=='about' then b:ClearAllPoints();b:SetPoint('BOTTOMLEFT',10,42) end
  end
- local sideNote=text(side,'0.7.1   /   FOREVER',0,0,11,160);sideNote.maxSize=12;sideNote:SetJustifyH('CENTER')
+ local sideNote=text(side,'0.7.2   /   FOREVER',0,0,11,160);sideNote.maxSize=12;sideNote:SetJustifyH('CENTER')
  sideNote:ClearAllPoints();sideNote:SetPoint('BOTTOMLEFT',12,86)
  windowControls(f)
  U.guildName=text(f,'Гильдейский дом',222,-22,23,650);U.guildName:SetWordWrap(false)
