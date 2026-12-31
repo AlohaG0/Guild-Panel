@@ -368,10 +368,7 @@ function P.Editor(U,page,text,button,surface)
   title:SetText('Моё описание  •  '..self:GetNumLetters()..' / 400')
  end)
  scroll:SetScript('OnMouseWheel',function(_,delta) move(scroll:GetVerticalScroll()-delta*34) end)
- box:SetScript('OnCursorChanged',function(_,_,y,_,height)
-  local top=math.abs(y);local pos=scroll:GetVerticalScroll()
-  if top<pos then move(top) elseif top+height>pos+78 then move(top+height-78) end
- end)
+ U.AttachCaret(box,scroll)
  local hint=text(card,'',20,-439,12,698)
  f.hint=hint;hint.maxSize=15
  local privacy='Галочки — ваши отметки. Код и заметка гильдии не меняют их и ваше описание.'

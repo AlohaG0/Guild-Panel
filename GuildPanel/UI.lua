@@ -209,9 +209,152 @@ function U.ShowAnnouncement(message,sender)
  U.announcement:Show()
  return playAnnouncement()
 end
+local function publicNumber(v)
+ if (not issecretvalue or not issecretvalue(v)) and type(v)=='number' then return v end
+end
+local function samePoint(down)
+ local mx,my=GetCursorPosition()
+ return publicNumber(mx) and publicNumber(my) and math.abs(mx-down.x)<=2 and math.abs(my-down.y)<=2
+end
+-- If a click only focused the box, find the nearest insertion boundary on
+-- a plain line. Leave markup, soft wraps and horizontal panning to WoW.
+local function clickOffset(box,scroll,mx,my)
+ local value=box:GetText()
+ if (issecretvalue and issecretvalue(value)) or not value or value=='' or value:find('[|\r\t]') then return end
+ local view=scroll or box
+ local left,top=publicNumber(view:GetLeft()),publicNumber(view:GetTop())
+ local scale=publicNumber(box:GetEffectiveScale())
+ if not left or not top or not scale or scale<=0 then return end
+ local l,r,t=box:GetTextInsets()
+ local px=mx/scale-left-l
+ local measure=box.clickMeasure
+ if not measure then
+  measure=box:CreateFontString(nil,'BACKGROUND')
+  measure:Hide();box.clickMeasure=measure
+ end
+ measure:SetFontObject(box:GetFontObject())
+ local start=1
+ if scroll then
+  local lines=publicNumber(box:GetNumLines())
+  measure:SetText('Mg')
+  local pitch=measure:GetLineHeight()+box:GetSpacing()
+  if pitch<=0 or lines~=1+select(2,value:gsub('\n','')) then return end
+  local py=top-my/scale-t+scroll:GetVerticalScroll()
+  for i=1,math.max(0,math.floor(py/pitch)) do
+   local newline=value:find('\n',start,true)
+   if not newline then return #value end
+   start=newline+1
+  end
+ end
+ local line=value:sub(start,(value:find('\n',start,true) or #value+1)-1)
+ local width=publicNumber(measure:GetUnboundedStringWidthForText(line))
+ if not width or (width<=0 and line~='') or width>box:GetWidth()-l-r then return end
+ if px<=0 then return start-1 end
+ if px>=width then return start-1+#line end
+ -- SetCursorPosition uses byte offsets. Never split a Cyrillic letter.
+ local boundaries={0}
+ for last in line:gmatch('[^\128-\191][\128-\191]*()') do
+  boundaries[#boundaries+1]=last-1
+ end
+ local lo,hi,a,b=1,#boundaries,0,width
+ while hi-lo>1 do
+  local mid=math.floor((lo+hi)/2)
+  local x=publicNumber(measure:GetUnboundedStringWidthForText(line:sub(1,boundaries[mid])))
+  if not x then return end
+  if x<px then lo,a=mid,x else hi,b=mid,x end
+ end
+ return start-1+boundaries[px-a<b-px and lo or hi]
+end
+-- Use the client's insertion rectangle. A child of the editor follows
+-- scrolling and clipping without intercepting mouse clicks.
+function U.AttachCaret(box,scroll)
+ local interval=0.5
+ box:EnableMouse(true)
+ if box.SetAltArrowKeyMode then box:SetAltArrowKeyMode(false) end
+ box:SetBlinkSpeed(interval)
+ local caret=CreateFrame('Frame',nil,box)
+ box.caret=caret
+ caret:EnableMouse(false);caret:Hide()
+ local bar=caret:CreateTexture(nil,'OVERLAY')
+ caret.bar=bar
+ bar:SetAllPoints(caret);bar:SetColorTexture(1,0.82,0.30,1)
+ local elapsed=0
+ caret:SetScript('OnUpdate',function(_,dt)
+  elapsed=(elapsed+dt)%(2*interval)
+  local lit=elapsed<interval
+  if bar:IsShown()~=lit then bar:SetShown(lit) end
+ end)
+ local x,y,height=0,0,14
+ local press
+ local function place(follow)
+  -- OnCursorChanged is relative to the text. A click into an existing
+  -- note may start on any line, without an initial event at (0, 0).
+  local left,right,top,bottom=box:GetTextInsets()
+  local px=math.max(left,math.min(left+x,box:GetWidth()-math.max(2,right)))
+  local py=top+(scroll and y or math.max(0,(box:GetHeight()-top-bottom-height)/2))
+  caret:ClearAllPoints();caret:SetPoint('TOPLEFT',box,'TOPLEFT',px,-py)
+  caret:SetSize(2,height)
+  if not caret:IsShown() then caret:Show() end
+  if scroll and follow then
+   local offset,view=scroll:GetVerticalScroll(),scroll:GetHeight()
+   if py<offset then scroll:SetVerticalScroll(math.max(0,py-2))
+   elseif py+height>offset+view then
+    scroll:SetVerticalScroll(math.min(scroll:GetVerticalScrollRange(),py+height-view+2))
+   end
+  end
+ end
+ box:HookScript('OnCursorChanged',function(self,cx,cy,_,h)
+  if issecretvalue and (issecretvalue(cx) or issecretvalue(cy) or issecretvalue(h)) then
+   press=nil;caret:Hide();return
+  end
+  if not cx or not cy or not h or h<=0 then return end
+  local nextY=math.max(0,-cy)
+  local moved=x~=cx or y~=nextY
+  x,y,height=cx,nextY,h
+  if press and moved and not samePoint(press) then press=nil end
+  if self:HasFocus() then place(moved and not press) end
+ end)
+ box:HookScript('OnEditFocusGained',function(self)
+  local pos=self:GetCursorPosition()
+  if issecretvalue and issecretvalue(pos) then return end
+  if pos==0 then x,y=0,0 end
+  -- Typing and cursor notifications must not restart the blink timer.
+  elapsed=0;bar:Show()
+  -- Focus can precede the native click. The old line may now be offscreen.
+  place(false)
+ end)
+ box:HookScript('OnMouseDown',function(self,button)
+  press=nil
+  if button~='LeftButton' then return end
+  if not IsModifierKeyDown() then
+   local mx,my=GetCursorPosition()
+   if publicNumber(mx) and publicNumber(my) then press={x=mx,y=my} end
+  end
+  if not self:HasFocus() then self:SetFocus() end
+  if press then press.pos=publicNumber(self:GetCursorPosition()) end
+  elapsed=0;bar:Show()
+ end)
+ box:HookScript('OnMouseUp',function(self,button)
+  local down=press;press=nil
+  if not down or button~='LeftButton' or not self:HasFocus() or IsModifierKeyDown() then return end
+  if not down.pos or publicNumber(self:GetCursorPosition())~=down.pos or not samePoint(down) then return end
+  local pos=clickOffset(self,scroll,down.x,down.y)
+  if pos and pos~=down.pos then
+   self:ClearHighlightText()
+   self:SetCursorPosition(pos)
+  end
+ end)
+ local function hide() press=nil;caret:Hide() end
+ box:HookScript('OnEditFocusLost',hide)
+ box:HookScript('OnHide',hide)
+end
 local function edit(parent,x,y,width,placeholder,onChange)
  local e=CreateFrame('EditBox',nil,parent,'InputBoxTemplate');e:SetSize(width,30);e:SetPoint('TOPLEFT',x,y)
  e:SetAutoFocus(false);e:SetMaxLetters(100);e:SetText('')
+ -- The stock template selects everything on focus. Keep explicit Select All
+ -- actions (rename, copy and export) independent of ordinary mouse clicks.
+ e:SetScript('OnEditFocusGained',nil)
+ U.AttachCaret(e)
  e:SetScript('OnEscapePressed',function(self) self:ClearFocus() end)
  e:SetScript('OnTextChanged',function(self,user) if user and onChange then onChange(self:GetText()) end end)
  e:SetScript('OnEnter',function() GameTooltip:SetOwner(e,'ANCHOR_TOP');GameTooltip:SetText(placeholder);GameTooltip:Show() end)
@@ -238,11 +381,7 @@ local function scrollInput(parent,x,y,width,height,limit)
   self:SetHeight(math.max(height,measure:GetStringHeight()+16))
  end)
  scroll:SetScript('OnMouseWheel',function(_,delta) move(scroll:GetVerticalScroll()-delta*36) end)
- box:SetScript('OnCursorChanged',function(_,_,pos,_,line)
-  local top=math.abs(pos);local offset=scroll:GetVerticalScroll()
-  if top<offset then move(top)
-  elseif top+line>offset+height then move(top+line-height) end
- end)
+ U.AttachCaret(box,scroll)
  return box,scroll
 end
 function U.CopyText(value,caption)
@@ -265,6 +404,35 @@ function U.CopyText(value,caption)
  U.copyScroll:SetVerticalScroll(0)
  U.Paint()
  return true
+end
+local function paintStepButton(b,enabled,accent)
+ b:SetEnabled(enabled)
+ local alpha=enabled and 1 or 0.4
+ b.horizontal:SetColorTexture(accent[1],accent[2],accent[3],alpha)
+ if b.vertical then b.vertical:SetColorTexture(accent[1],accent[2],accent[3],alpha) end
+end
+local function syncAdjustments()
+ local s=U.settings
+ local palette=palettes[s.theme]
+ local accent=palette.accent
+ for key,row in pairs(U.settingsLabels) do
+  local v=row.pending or math.floor(s[key]*row.factor+0.5)
+  row.value:SetText(v..(row.factor==100 and '%' or ''))
+  row.value:SetTextColor(unpack(accent))
+  paintStepButton(row.minus,v>row.low,accent)
+  paintStepButton(row.plus,v<row.high,accent)
+  row.fill:SetColorTexture(accent[1]*0.85,accent[2]*0.71,accent[3]*0.62,1)
+  row.thumb:SetColorTexture(accent[1],accent[2],accent[3],1)
+  if s.theme=='headhunter' then row.inset:SetColorTexture(0.29,0.055,0.05,1)
+  else row.inset:SetColorTexture(palette.panel[1],palette.panel[2],palette.panel[3],1) end
+  row.grip:SetColorTexture(accent[1],accent[2],accent[3],1)
+  row.fill:SetShown(v>row.low)
+  row.fill:SetWidth(math.max(1,(row.slider:GetWidth()-16)*(v-row.low)/(row.high-row.low)))
+  if row.current~=v then
+   row.current=v
+   row.syncing=true;row.slider:SetValue(v);row.syncing=false
+  end
+ end
 end
 function U.Paint()
  if not U.window then return end
@@ -319,6 +487,13 @@ function U.Paint()
    b.bg:SetColorTexture(p.accent[1],p.accent[2],p.accent[3],active and 0.27 or 0.09)
    if hunter then paintHunterButton(b,active) end
   end
+  if b.settingsControl then
+   b.label:ClearAllPoints()
+   if stockTheme or hunter then b.label:SetPoint('CENTER',b,'CENTER')
+   else b.label:SetPoint('TOPLEFT',5,0) end
+   b.label:SetSize(b:GetWidth()-10,b:GetHeight())
+   b.label:SetJustifyH('CENTER');b.label:SetJustifyV('MIDDLE')
+  end
  end
  local font=STANDARD_TEXT_FONT or 'Fonts\\FRIZQT__.TTF'
  for _,f in ipairs(U.fonts) do
@@ -355,6 +530,7 @@ function U.Paint()
  U.guildCrest:SetPoint('TOP',0,wings and 0 or -16)
  if s.decor then U.guildCrest:Show() else U.guildCrest:Hide() end
  U.window:SetScale(s.scale)
+ syncAdjustments()
  U.chatFrame:SetFont(font,s.font,'')
  if U.launcher then
   U.launcher.icon:SetTexture(s.decor and crest[3] or stockLauncherIcon)
@@ -951,12 +1127,7 @@ local function notes(page)
  end
  scroll:SetScript('OnSizeChanged',fit)
  scroll:SetScript('OnMouseWheel',function(_,delta) move(scroll:GetVerticalScroll()-delta*36) end)
- body:SetScript('OnCursorChanged',function(_,_,y,_,height)
-  local top=math.abs(y)
-  local offset=scroll:GetVerticalScroll()
-  if top<offset then move(top)
-  elseif top+height>offset+scroll:GetHeight() then move(top+height-scroll:GetHeight()) end
- end)
+ U.AttachCaret(body,scroll)
  local function cancelDelete()
   confirming=false;U.deleteNote.label:SetText('Удалить')
  end
@@ -1041,7 +1212,7 @@ local function notes(page)
    records[selected].title=self:GetText();cancelDelete();updateBookmarks()
   end
  end)
- U.noteTitle:SetScript('OnEditFocusLost',endRename)
+ U.noteTitle:HookScript('OnEditFocusLost',endRename)
  U.noteTitle:SetScript('OnEnterPressed',function(self) self:ClearFocus() end)
  body:SetScript('OnTextChanged',function(self,user)
   if user and U.writable and records[selected] then
@@ -1088,44 +1259,107 @@ local function tabOptions(page)
  end)
  U.tabsDone=button(card,'Готово',492,-348,190,function() f:Hide() end)
  U.tabsDone.selected=true
- U.tabsButton=button(page,'Вкладки',536,0,185,function()
+ U.tabsButton=button(page,'Вкладки',0,0,185,function()
   U.displayNameInput:ClearFocus();layoutTabs();f:Show();U.Paint()
  end)
  U.tabsButton.label.maxSize=16
  page:HookScript('OnHide',function() f:Hide() end)
 end
+local function adjustment(page,label,key,low,high,step,preset)
+ local row={low=low,high=high,factor=key=='font' and 1 or 100}
+ U.settingsLabels[key]=row
+ row.caption=text(page,label,0,0,14,200)
+ row.value=text(page,'',0,0,15,64)
+ for _,f in ipairs({row.caption,row.value}) do
+  f.maxSize=16;f:SetJustifyV('MIDDLE');f:SetWordWrap(false)
+ end
+ row.value:SetJustifyH('RIGHT')
+ local slider=CreateFrame('Slider',nil,page)
+ row.slider=slider
+ slider:SetOrientation('HORIZONTAL');slider:EnableMouse(true)
+ slider:SetMinMaxValues(low,high);slider:SetValueStep(1);slider:SetObeyStepOnDrag(true)
+ local rail=slider:CreateTexture(nil,'BACKGROUND')
+ rail:SetPoint('LEFT',8,0);rail:SetPoint('RIGHT',-8,0);rail:SetHeight(6)
+ rail:SetColorTexture(0.30,0.25,0.23,1)
+ local track=slider:CreateTexture(nil,'BORDER')
+ track:SetPoint('LEFT',8,0);track:SetPoint('RIGHT',-8,0);track:SetHeight(4)
+ track:SetColorTexture(0.11,0.09,0.09,1)
+ row.fill=slider:CreateTexture(nil,'ARTWORK')
+ row.fill:SetPoint('LEFT',8,0);row.fill:SetHeight(4)
+ row.thumb=slider:CreateTexture(nil,'OVERLAY')
+ row.thumb:SetSize(16,22);slider:SetThumbTexture(row.thumb)
+ local inset=slider:CreateTexture(nil,'OVERLAY',nil,2)
+ inset:SetSize(12,18);inset:SetPoint('CENTER',row.thumb,'CENTER')
+ local grip=slider:CreateTexture(nil,'OVERLAY',nil,3)
+ grip:SetSize(2,10);grip:SetPoint('CENTER',row.thumb,'CENTER')
+ row.inset,row.grip=inset,grip
+ local function apply(value)
+  row.pending=nil
+  local nextValue=math.max(low,math.min(high,value))/row.factor
+  if U.settings[key]==nextValue then syncAdjustments();return end
+  U.settings[key]=nextValue
+  U.Paint()
+ end
+ local function stepButton(sign,delta)
+  local b=button(page,sign,0,0,40,function() apply(math.floor(U.settings[key]*row.factor+0.5)+delta) end)
+  b.label:Hide()
+  b.horizontal=b:CreateTexture(nil,'OVERLAY')
+  b.horizontal:SetSize(12,2);b.horizontal:SetPoint('CENTER')
+  if delta>0 then
+   b.vertical=b:CreateTexture(nil,'OVERLAY')
+   b.vertical:SetSize(2,12);b.vertical:SetPoint('CENTER')
+  end
+  return b
+ end
+ row.minus=stepButton('-',-step)
+ row.plus=stepButton('+',step)
+ row.preset=button(page,preset..(key=='font' and ' пт' or '%'),0,0,84,function() apply(preset) end)
+ -- Keep the slider under the pointer until the scale drag is over.
+ slider:SetScript('OnMouseDown',function(_,mouse) if mouse=='LeftButton' then row.dragging=true end end)
+ slider:SetScript('OnValueChanged',function(_,value)
+  if row.syncing then return end
+  local v=math.max(low,math.min(high,math.floor(value+0.5)))
+  row.current=v
+  if key=='scale' and (row.dragging or (slider.IsDraggingThumb and slider:IsDraggingThumb())) then
+   row.pending=v;syncAdjustments()
+  else apply(v) end
+ end)
+ local function finish()
+  row.dragging=nil
+  if row.pending then apply(row.pending) end
+ end
+ slider:SetScript('OnMouseUp',finish)
+ slider:SetScript('OnHide',finish)
+ return row
+end
 local function settings(page)
- heading(page,'Оформление и оповещения',U.writable and 'Личные настройки • не меняют оформление у других участников' or '')
+ local subtitle=heading(page,'Оформление и оповещения',U.writable and 'Эти настройки видны только вам.' or '')
+ subtitle.maxSize=15
  tabOptions(page)
  local names={{'headhunter','Head Hunters'},{'dark','Тёмная'},{'azeroth','Азерот'},{'forever','Forever / стандартная'}}
+ local themes={}
  for i,v in ipairs(names) do
   local key=v[1]
-  local b=button(page,v[2],((i-1)%2)*370,-78-math.floor((i-1)/2)*40,350,function() U.settings.theme=key;U.Paint() end)
-  b.theme=key
+  local b=button(page,v[2],0,0,350,function() U.settings.theme=key;U.Paint() end)
+  b.theme=key;themes[i]=b
  end
  U.settingsLabels={}
- local function adjust(label,key,y,step,low,high)
-  local f=text(page,'',0,y-9,15,425);U.settingsLabels[key]={font=f,label=label}
-  button(page,'-',455,y,54,function() U.settings[key]=math.max(low,U.settings[key]-step);U.Refresh();U.Paint() end)
-  button(page,'+',523,y,54,function() U.settings[key]=math.min(high,U.settings[key]+step);U.Refresh();U.Paint() end)
- end
- adjust('Размер текста','font',-159,1,12,20)
- adjust('Масштаб окна','scale',-214,0.05,0.75,1.25)
- adjust('Непрозрачность фона','opacity',-269,0.05,0.65,1)
- button(page,'100%',590,-269,110,function()
-  U.settings.opacity=1;U.Refresh();U.Paint()
- end)
- U.densityButton=button(page,'',0,-364,350,function() U.settings.density=U.settings.density=='compact' and 'comfortable' or 'compact';U.Refresh() end)
- U.decorButton=button(page,'',370,-364,350,function() U.settings.decor=not U.settings.decor;U.Refresh();U.Paint() end)
- button(page,'Сбросить оформление',0,-403,300,function()
+ local rows={
+  adjustment(page,'Размер текста','font',12,20,1,14),
+  adjustment(page,'Масштаб окна','scale',75,125,5,100),
+  adjustment(page,'Непрозрачность фона','opacity',65,100,5,100),
+ }
+ U.densityButton=button(page,'',0,0,350,function() U.settings.density=U.settings.density=='compact' and 'comfortable' or 'compact';U.Refresh() end)
+ U.decorButton=button(page,'',0,0,350,function() U.settings.decor=not U.settings.decor;U.Refresh();U.Paint() end)
+ U.resetAppearance=button(page,'Сбросить оформление',0,0,350,function()
   local fresh=M.Settings(nil)
   for k,v in pairs(fresh) do if k~='notes' and k~='hiddenTabs' then U.settings[k]=v end end
   U.displayNameInput:SetText('')
   U.Refresh();U.Paint()
  end)
- button(page,'Вернуть значок аддона',320,-403,300,function() U.ResetLauncher() end)
- local function toggleOption(x,key,label)
-  local control=button(page,'',x,-325,234,function()
+ U.restoreLauncher=button(page,'Вернуть значок аддона',0,0,350,function() U.ResetLauncher() end)
+ local function toggleOption(key,label)
+  local control=button(page,'',0,0,234,function()
    U.settings[key]=not U.settings[key]
    if U.settings.hideAnnouncements and U.announcement then U.announcement:Hide() end
    if key=='hideLauncher' and U.launcher then U.launcher:SetShown(not U.settings.hideLauncher) end
@@ -1134,23 +1368,24 @@ local function settings(page)
   control.option=key;control.caption=label;control.label:SetWordWrap(false);control.label.maxSize=15
   return control
  end
- U.soundToggle=toggleOption(0,'muteAnnouncements','Звук')
- U.popupToggle=toggleOption(244,'hideAnnouncements','Окно оповещения')
- U.launchToggle=toggleOption(488,'hideLauncher','Кнопка аддона')
- U.announcementTest=button(page,'Тест оповещения',0,-446,300,function()
+ U.soundToggle=toggleOption('muteAnnouncements','Звук')
+ U.popupToggle=toggleOption('hideAnnouncements','Окно оповещения')
+ U.launchToggle=toggleOption('hideLauncher','Кнопка аддона')
+ U.announcementTest=button(page,'Тест оповещения',0,0,350,function()
   if U.settings.muteAnnouncements and U.settings.hideAnnouncements then
    U.Status('Окно и звук оповещений выключены.');return
   end
   local played=U.ShowAnnouncement('Так выглядит важное сообщение от администрации гильдии.')
   U.Status(U.settings.muteAnnouncements and 'Звук выключен в настройках.' or played and 'Тест оповещения' or 'Звук не запустился. Проверьте настройки звука WoW.')
  end)
- U.logoButton=button(page,'',320,-446,300,function()
+ U.logoButton=button(page,'',0,0,350,function()
   local index=M.LogoIndex(U.settings.logo)
   U.settings.logo=M.Logos[index%#M.Logos+1][1]
   U.Refresh();U.Paint()
  end)
- text(page,'Название в окне (пустое поле — имя из WoW)',0,-484,13,710)
- U.displayNameInput=edit(page,6,-503,300,'Название видно только в вашем окне')
+ local nameLabel=text(page,'Название окна (пустое поле — имя из WoW)',0,0,13,710)
+ nameLabel.maxSize=15
+ U.displayNameInput=edit(page,6,0,300,'Название видно только в вашем окне')
  U.displayNameInput:SetText(U.settings.displayName)
  local function saveName()
   U.settings.displayName=M.DisplayName(U.displayNameInput:GetText())
@@ -1159,8 +1394,69 @@ local function settings(page)
   U.Refresh()
  end
  U.displayNameInput:SetScript('OnEnterPressed',saveName)
- button(page,'Сохранить название',320,-503,220,saveName)
+ U.saveName=button(page,'Сохранить название',0,0,350,saveName)
  U.saveNotice=text(page,'',0,-39,12,730)
+ local panel=page:CreateTexture(nil,'BACKGROUND')
+ panel:SetColorTexture(0.045,0.035,0.032,0.72)
+ for _,edge in ipairs({'TOP','BOTTOM'}) do
+  local rule=page:CreateTexture(nil,'BORDER')
+  rule:SetPoint(edge..'LEFT',panel,edge..'LEFT')
+  rule:SetPoint(edge..'RIGHT',panel,edge..'RIGHT')
+  rule:SetHeight(1);rule:SetColorTexture(0.69,0.45,0.25,0.55)
+ end
+ local function place(widget,x,y,w,h)
+  widget:ClearAllPoints();widget:SetPoint('TOPLEFT',x,-y);widget:SetSize(w,h)
+  if widget.label then
+   widget.settingsControl=true
+   widget.label:SetSize(w-10,h);widget.label:SetWordWrap(false)
+   widget.label.maxSize=widget.label.maxSize or 15
+  end
+ end
+ local function layout(_,width,height)
+  local w=math.max(710,math.floor(width))
+  local extra=math.max(0,height-536)
+  local gap=8+math.min(12,math.floor(extra/24))
+  local h=32+math.min(12,math.floor(extra/24))
+  local pitch=h+gap
+  local half=math.floor((w-10)/2)
+  local y=68
+  local function group(...)
+   local count=select('#',...)
+   for i=1,count do
+    local left=math.floor((i-1)*(w+10)/count)
+    local right=math.floor(i*(w+10)/count)-10
+    place(select(i,...),left,y,right-left,h)
+   end
+   y=y+pitch
+  end
+  place(U.tabsButton,w-185,0,185,h)
+  group(themes[1],themes[2])
+  group(themes[3],themes[4])
+  y=y+gap
+  local start=math.max(272,math.floor(w*0.31))
+  place(panel,0,y-gap,w,3*pitch+gap)
+  for _,row in ipairs(rows) do
+   place(row.caption,12,y,start-82,h)
+   place(row.value,start-68,y,56,h)
+   place(row.minus,start,y,40,h)
+   place(row.slider,start+52,y,w-start-210,h)
+   place(row.plus,w-146,y,40,h)
+   place(row.preset,w-96,y,96,h)
+   y=y+pitch
+  end
+  y=y+gap
+  group(U.soundToggle,U.popupToggle,U.launchToggle)
+  group(U.densityButton,U.decorButton)
+  group(U.announcementTest,U.logoButton)
+  group(U.resetAppearance,U.restoreLauncher)
+  y=y+gap
+  place(nameLabel,0,y,w,22)
+  place(U.displayNameInput,6,y+22+(h-30)/2,half-12,30)
+  place(U.saveName,half+10,y+22,w-half-10,h)
+  syncAdjustments()
+ end
+ page:SetScript('OnSizeChanged',layout)
+ layout(page,page:GetWidth(),page:GetHeight())
 end
 function U.Refresh()
  if not U.window then return end
@@ -1191,10 +1487,7 @@ function U.Refresh()
  end
  U.RefreshRoster()
  U.RefreshChat()
- for key,v in pairs(U.settingsLabels) do
-  local value=key=='font' and tostring(U.settings[key]) or math.floor(U.settings[key]*100+0.5)..'%'
-  v.font:SetText(v.label..': '..value)
- end
+ syncAdjustments()
  for _,control in ipairs({U.soundToggle,U.popupToggle,U.launchToggle}) do
   control.label:SetText(control.caption..(U.settings[control.option] and ': выкл.' or ': вкл.'))
  end
@@ -1354,7 +1647,7 @@ function U.Create(settingsValue,writable)
   b.tab=key;U.tabButtons[key]=b;b.label.maxSize=15;b.label:SetWordWrap(false)
   if key=='about' then b:ClearAllPoints();b:SetPoint('BOTTOMLEFT',10,42) end
  end
- local sideNote=text(side,'0.7.2   /   FOREVER',0,0,11,160);sideNote.maxSize=12;sideNote:SetJustifyH('CENTER')
+ local sideNote=text(side,'0.7.6   /   FOREVER',0,0,11,160);sideNote.maxSize=12;sideNote:SetJustifyH('CENTER')
  sideNote:ClearAllPoints();sideNote:SetPoint('BOTTOMLEFT',12,86)
  windowControls(f)
  U.guildName=text(f,'Гильдейский дом',222,-22,23,650);U.guildName:SetWordWrap(false)
@@ -1363,8 +1656,8 @@ function U.Create(settingsValue,writable)
  for _,v in ipairs(tabs) do
   local p=CreateFrame('Frame',nil,f);p:SetPoint('TOPLEFT',222,-112);p:SetPoint('BOTTOMRIGHT',-20,52);U.pages[v[1]]=p
  end
- overview(U.pages.overview);roster(U.pages.roster);chat(U.pages.chat)
- guildNews(U.pages.news);guildInfo(U.pages.info);manage(U.pages.manage);notes(U.pages.notes);settings(U.pages.settings);about(U.pages.about)
+ overview(U.pages.overview);roster(U.pages.roster);settings(U.pages.settings);chat(U.pages.chat)
+ guildNews(U.pages.news);guildInfo(U.pages.info);manage(U.pages.manage);notes(U.pages.notes);about(U.pages.about)
  U.footer=text(f,'',224,-658,11,590)
  U.footer:ClearAllPoints();U.footer:SetPoint('BOTTOMLEFT',224,26);U.footer.maxSize=13;U.footer:SetWordWrap(false);U.footer:SetWidth(460)
  local refresh=button(f,'Обновить',0,0,120,function()

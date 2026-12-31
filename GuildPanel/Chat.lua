@@ -254,7 +254,6 @@ function U.BuildChat(page,h)
  end)
  U.composer=edit(page,0,0,560,'Enter - отправить, @ - участник, Shift-клик - ссылка на предмет',function() U.sentPosition=nil;U.UpdateMentions() end)
  U.composer:SetMaxLetters(255);U.composer:ClearAllPoints();U.composer:SetPoint('BOTTOMLEFT',6,82)
- if U.composer.SetAltArrowKeyMode then U.composer:SetAltArrowKeyMode(false) end
  if hooksecurefunc and ChatFrameUtil and type(ChatFrameUtil.InsertLink)=='function' then
   hooksecurefunc(ChatFrameUtil,'InsertLink',function(link)
    local composer=U.composer

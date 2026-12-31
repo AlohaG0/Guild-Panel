@@ -23,7 +23,7 @@ if TANK:
         f"Sounds/{voice}_{level:03d}.wav"
         for voice in ("krik", "shout_en") for level in range(10, 101, 10))
 else:
-    VERSION = "0.7.2"
+    VERSION = "0.7.6"
     FOLDER = "GuildPanel"
     TAG = "v" + VERSION
     TITLE = f"Guild Panel {VERSION} — Head Hunters"
